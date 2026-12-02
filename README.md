@@ -257,19 +257,38 @@ claude mcp add fretwire -- target/release/fretwire-mcp            # Claude Code
 Releases ship it prebuilt too (`fretwire-mcp-<arch>-linux-musl.tar.gz`); point `claude mcp add`
 at the unpacked binary instead.
 
-It is **read-only unless told otherwise**. `--allow-writes` adds the tools that change the pedal's
-edit buffer (parameters, bypass, blocks, snapshots, preset changes, undo) — audible immediately,
-gone on a preset change or power cycle. `--allow-save` adds the one tool that writes flash.
-Ungated tools are not merely refused, they are not listed, so an assistant cannot be talked into a
-write you did not enable. Firmware and flash traffic never appear, as everywhere in fretwire.
-Export your presets first (`backup_export`, or the editor's Export) before letting anything edit
-them — or take a full device backup (`fretwire backup-device`, or **Back up device to file…** in
-the editor), which carries the IRs and global settings too and restores all three.
+The MCP server starts **read-only**. `--allow-writes` adds edit-buffer tools and
+`backup_export`, which may navigate through presets and discard unsaved edits. `--allow-save`
+also enables arbitrary preset saves. The separate `--allow-install` flag enables a guarded
+Helix Floor workflow that saves only into slots with no stored preset. Tools appear only when
+their capability is enabled. Firmware operations are outside Fretwire's scope.
+
+Before enabling a write workflow, take a full device backup with `fretwire backup-device` or
+**Back up device to file…** in the editor. A full backup includes presets, IRs and global settings.
+To supply preset-only source files for the guarded installer, use the editor's setlist export or
+`fretwire export-setlist`.
 
 One pedal, one session at a time: each Claude Code session starts its own `fretwire-mcp`, and
 whichever one connects first holds the USB interface — a second session's `device_connect` gets
 "Device or resource busy" until the first runs `device_disconnect` (or exits). The same applies
 to the GUI, the daemon and the CLI, which all claim the device the same way.
+
+### Claude Code and Codex plugin
+
+This repository also packages Fretwire's existing MCP server and shared Helix Floor workflow as
+plugins for Claude Code and Codex. Start with the [plugin README](plugins/fretwire/README.md) for
+marketplace installation and the [agent plugin guide](docs/agent-plugin.md) for local setup and
+permissions.
+
+After these changes are available on the upstream repository, install from either client with:
+
+```sh
+claude plugin marketplace add john-baxter-dev/fretwire
+claude plugin install fretwire@fretwire-project
+
+codex plugin marketplace add john-baxter-dev/fretwire
+codex plugin add fretwire@fretwire-project
+```
 
 ## Talking to a real device
 

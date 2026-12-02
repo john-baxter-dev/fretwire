@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fretwire",
+  "version": "0.1.0",
+  "description": "Fretwire MCP tools with a guarded Helix Floor preset workflow.",
+  "author": {
+    "name": "Fretwire contributors",
+    "url": "https://github.com/john-baxter-dev/fretwire"
+  },
+  "repository": "https://github.com/john-baxter-dev/fretwire",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["fretwire", "helix-floor", "mcp", "music"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Fretwire",
+        "shortDescription": "Inspect and install Helix Floor presets with Fretwire.",
+        "longDescription": "Uses Fretwire's existing MCP server and adds a shared Helix Floor workflow for read-first inspection, empty-bank planning, scoped installation, and readback verification.",
+        "developerName": "Fretwire",
+        "category": "Productivity"
+      }
+    }
+  }
+}

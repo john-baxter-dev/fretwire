@@ -1,0 +1,11 @@
+{
+  "name": "fretwire",
+  "version": "0.1.0",
+  "description": "Fretwire MCP tools with a guarded Helix Floor preset workflow.",
+  "author": {
+    "name": "Fretwire contributors",
+    "url": "https://github.com/john-baxter-dev/fretwire"
+  },
+  "repository": "https://github.com/john-baxter-dev/fretwire",
+  "license": "MIT OR Apache-2.0"
+}

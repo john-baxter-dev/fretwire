@@ -1,0 +1,7 @@
+{
+  "name": "fretwire",
+  "version": "0.1.0",
+  "description": "Fretwire MCP tools with a guarded Helix Floor preset workflow.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

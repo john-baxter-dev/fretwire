@@ -184,6 +184,14 @@ device types). `tone::ValueTypes` encodes by it.
 | 6 | Map{2} `{98: <slot>, 26: 0}` | **the focused block** — key `98` is the same slot number the edit commands address, and it differs per capture (5, 7, 12), matching the block last selected. [solid] |
 | 10 | Map{6} `{6,7,8, 9: 20, 10: Array[n], 13: Array[20]}` | **snapshots**: `10` is the snapshot array (3 on a Stomp, 8 on a Floor), `9` = the slot count, `13` = a per-slot array. Each snapshot is `{0: enabled, 1: Array[11], 2: Array[64], 3: Array[20], 4: name, 5: f32 tempo, 12, 14}` — note `3` is **per-slot state**, one entry per block slot. [solid] |
 
+The sizes and snapshot members above illustrate HX Stomp captures. For guarded MCP installation
+on Helix Floor, the supported device-read preset shape has eight maps at `10 → 10`. Each has
+keys `0, 1, 2, 3, 4, 5, 11, 12, 14`, including key `11` (`@pedalstate` in the converter table
+above). Floor captures contain an integer there. The guarded validator checks its presence and
+compares its stored value without interpreting the integer codes. It refuses an incomplete row
+before staging and keeps unknown fields in the preset and readback comparison. The older Stomp
+example does not define the accepted Floor write shape.
+
 ### Neither `7 → 37` nor `7 → 35` is the pedal's firmware version  [solid — 2026-08-21]
 Both look like one. Neither is, and labelling either "fw" tells the user their pedal is on a version
 it isn't — reported as exactly that in issue #4.

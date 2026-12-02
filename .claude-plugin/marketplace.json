@@ -1,0 +1,14 @@
+{
+  "name": "fretwire-project",
+  "description": "Fretwire agent plugins",
+  "owner": {
+    "name": "Fretwire contributors"
+  },
+  "plugins": [
+    {
+      "name": "fretwire",
+      "source": "./plugins/fretwire",
+      "description": "Fretwire MCP tools and a guarded Helix Floor workflow"
+    }
+  ]
+}

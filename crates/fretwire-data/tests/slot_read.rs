@@ -21,6 +21,18 @@ fn capture(name: &str) -> Vec<u8> {
     std::fs::read(p).expect("read capture fixture")
 }
 
+#[test]
+fn a_bare_ack_is_not_an_empty_slot_reply() {
+    let ack = rmpv::Value::Map(vec![
+        (102.into(), 1.into()),
+        (103.into(), 1.into()),
+        (104.into(), rmpv::Value::Nil),
+    ]);
+    let mut encoded = Vec::new();
+    rmpv::encode::write_value(&mut encoded, &ack).unwrap();
+    assert!(!is_empty_slot_reply(&encoded));
+}
+
 /// Captured from bank 0 slot 102 on an HX Stomp: seventeen bytes, and the last one is `nil`.
 #[test]
 fn recognises_the_empty_slot_reply() {

@@ -129,7 +129,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
           cargo build --release --locked --target ${{ matrix.target }} \
-            -p fretwire-cli -p fretwire-serve -p fretwire-mcp
+            --bins -p fretwire-cli -p fretwire-serve -p fretwire-mcp
 
       - name: Package
         run: |
@@ -142,7 +142,7 @@ jobs:
             -C "$bin" fretwire-serve \
             -C "$GITHUB_WORKSPACE" packaging/70-hxstomp.rules docs/serve-mode.md LICENSE-MIT LICENSE-APACHE
           tar -czf dist/fretwire-mcp-${{ matrix.arch }}-linux-musl.tar.gz \
-            -C "$bin" fretwire-mcp \
+            -C "$bin" fretwire-mcp fretwire-preset-helper \
             -C "$GITHUB_WORKSPACE" LICENSE-MIT LICENSE-APACHE
           ls -la dist
 

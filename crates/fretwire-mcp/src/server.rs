@@ -536,12 +536,17 @@ impl Fretwire {
             .collect::<Vec<_>>()
             .join("\n"))
     }
+}
 
-    /// Export presets from the pedal to a fretwire export file on this machine — do this before
-    /// a write session. Reads the pedal only (it steps through every preset, about a second each;
-    /// audio follows along) and reloads the current preset afterwards, dropping unsaved edits.
-    #[tool(annotations(read_only_hint = false, destructive_hint = false))]
+// ---------------------------------------------------------------- write tools (--allow-writes)
+
+#[tool_router(router = write_tools, vis = "pub")]
+impl Fretwire {
+    /// Export presets to a local Fretwire file before a write session.
+    /// May navigate and discard unsaved edits when it falls back to loading presets.
+    #[tool(annotations(read_only_hint = false, destructive_hint = true))]
     async fn backup_export(&self, Parameters(a): Parameters<BackupExportArgs>) -> R {
+        self.need_writes().await?;
         let banks = match a.banks {
             Some(b) if !b.is_empty() => b,
             _ => {
@@ -552,12 +557,7 @@ impl Fretwire {
         let count = c::export_setlists(&self.state, LogSink, a.path.clone(), banks).await?;
         Ok(format!("Exported {count} preset(s) to {}", a.path))
     }
-}
 
-// ---------------------------------------------------------------- write tools (--allow-writes)
-
-#[tool_router(router = write_tools, vis = "pub")]
-impl Fretwire {
     /// Load a preset on the pedal. Unsaved edits to the current one are lost.
     #[tool(annotations(read_only_hint = false, destructive_hint = true))]
     async fn preset_goto(&self, Parameters(a): Parameters<PresetGotoArgs>) -> R {
@@ -771,8 +771,9 @@ impl Fretwire {
                     to the connected device. Parameters are set in display units, as HX Edit \
                     shows them. Nothing changes the pedal's flash unless a preset_save tool is \
                     listed and called; edit-buffer changes are audible immediately and are \
-                    discarded by a preset change or power cycle. Before editing a preset the \
-                    user cares about, export it (backup_export)."
+                    discarded by a preset change or power cycle. Preserve unsaved edits before \
+                    navigation or backup_export, whose fallback can load presets. Export the \
+                    user's saved presets before editing; backup_export requires --allow-writes."
 )]
 impl ServerHandler for Fretwire {}
 

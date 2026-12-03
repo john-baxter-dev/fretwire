@@ -1,0 +1,7 @@
+{
+  "name": "fretwire",
+  "version": "0.1.0",
+  "description": "Fretwire MCP tools and a shared Helix Floor inspection workflow.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

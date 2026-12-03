@@ -239,6 +239,8 @@ the HX Edit installer is about a gigabyte, so that names a path on the daemon's 
 
 ### AI assistants: the MCP server
 
+For Claude Code and Codex marketplace installation with a shared Helix Floor skill, see the [agent plugin](plugins/fretwire/README.md).
+
 `fretwire-mcp` exposes the editor to anything that speaks the Model Context Protocol over stdio —
 Claude Code, Claude Desktop and the like. Not the whole command surface: a curated set of tools
 that answer in plain text (a preset as a listing of its blocks and settings, a diff as the lines
@@ -259,10 +261,11 @@ at the unpacked binary instead.
 
 It is **read-only unless told otherwise**. `--allow-writes` adds the tools that change the pedal's
 edit buffer (parameters, bypass, blocks, snapshots, preset changes, undo) — audible immediately,
-gone on a preset change or power cycle. `--allow-save` adds the one tool that writes flash.
+gone on a preset change or power cycle. It also enables `backup_export`, whose fallback can
+navigate and discard unsaved edits. `--allow-save` adds the one tool that writes flash.
 Ungated tools are not merely refused, they are not listed, so an assistant cannot be talked into a
-write you did not enable. Firmware and flash traffic never appear, as everywhere in fretwire.
-Export your presets first (`backup_export`, or the editor's Export) before letting anything edit
+write you did not enable. Firmware, bootloader and DFU traffic never appear, as everywhere in fretwire.
+Preserve unsaved edits, then export your presets (`backup_export` with `--allow-writes`, or the editor's Export) before letting anything edit
 them — or take a full device backup (`fretwire backup-device`, or **Back up device to file…** in
 the editor), which carries the IRs and global settings too and restores all three.
 

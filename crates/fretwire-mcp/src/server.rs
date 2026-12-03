@@ -13,13 +13,14 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 /// What the operator enabled on the command line. See `main.rs`.
 #[derive(Clone, Copy, Debug)]
 pub struct Gates {
     pub writes: bool,
     pub save: bool,
+    pub install: bool,
 }
 
 /// Events from the command layer (heartbeat pushes, export progress) have no listener here —
@@ -41,13 +42,19 @@ pub struct Fretwire {
     offline: Arc<Offline>,
     /// The catalog the pedal last seen connected reads, for when the session is too busy to ask.
     last_pedal: Arc<Mutex<Pick>>,
-    gates: Gates,
+    pub(crate) gates: Gates,
+    pub(crate) plans: crate::guarded::Plans,
+    pub(crate) audit_root: Option<std::path::PathBuf>,
+    pub(crate) input_closed: Arc<AtomicBool>,
     tool_router: ToolRouter<Fretwire>,
 }
 
 impl Fretwire {
-    pub fn new(gates: Gates) -> Self {
-        let mut tool_router = Self::read_tools();
+    pub fn new(gates: Gates, input_closed: Arc<AtomicBool>) -> Self {
+        let mut tool_router = Self::read_tools() + Self::guard_read_tools();
+        if gates.install {
+            tool_router += Self::guard_write_tools();
+        }
         if gates.writes {
             tool_router += Self::write_tools();
         }
@@ -59,6 +66,9 @@ impl Fretwire {
             offline: Arc::new(Offline::default()),
             last_pedal: Arc::new(Mutex::new(Pick::Any)),
             gates,
+            plans: crate::guarded::Plans::default(),
+            audit_root: crate::guarded::default_audit_root(),
+            input_closed,
             tool_router,
         }
     }
@@ -469,23 +479,34 @@ impl Fretwire {
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        if c::is_connected(&self.state) {
-            let p = c::read_preset(&self.state).await?;
-            out.push_str(&format!(
-                "\nConnected. Current preset: \"{}\"{}",
-                p.name.as_deref().unwrap_or("?"),
-                if p.dirty { " (unsaved edits)" } else { "" }
-            ));
-        } else {
-            out.push_str("\nNot connected — device_connect opens a session.");
+        let connected = match self.state.session.try_lock() {
+            Ok(session) => Some(session.is_some()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err("Session lock poisoned".into());
+            }
+        };
+        match connected {
+            Some(true) => {
+                let p = c::read_preset(&self.state).await?;
+                out.push_str(&format!(
+                    "\nConnected. Current preset: \"{}\"{}",
+                    p.name.as_deref().unwrap_or("?"),
+                    if p.dirty { " (unsaved edits)" } else { "" }
+                ));
+            }
+            Some(false) => out.push_str("\nNot connected — device_connect opens a session."),
+            None => out.push_str("\nSession busy; current preset status is unavailable."),
         }
         Ok(out)
     }
 
-    /// Open the editing session with the pedal (like HX Edit connecting) and read the current
-    /// preset. Reads only; the pedal stays playable. Idempotent.
+    /// Open the editing session with the pedal and read the current preset.
+    /// Reads only; every call invalidates pending install plans.
     #[tool(annotations(read_only_hint = true))]
     async fn device_connect(&self) -> R {
+        let _lifecycle = self.plans.lifecycle.lock().await;
+        self.plans.invalidate();
         let p = c::connect(&self.state).await?;
         // Note which catalog this pedal reads, for catalog calls made while an export holds it.
         self.pedal_pick();
@@ -496,6 +517,8 @@ impl Fretwire {
     /// edit buffer until it changes preset or powers off.
     #[tool(annotations(read_only_hint = true))]
     async fn device_disconnect(&self) -> R {
+        let _lifecycle = self.plans.lifecycle.lock().await;
+        self.plans.invalidate();
         c::disconnect(&self.state).await?;
         self.pedal_pick();
         Ok("Disconnected.".into())
@@ -536,12 +559,17 @@ impl Fretwire {
             .collect::<Vec<_>>()
             .join("\n"))
     }
+}
 
-    /// Export presets from the pedal to a fretwire export file on this machine — do this before
-    /// a write session. Reads the pedal only (it steps through every preset, about a second each;
-    /// audio follows along) and reloads the current preset afterwards, dropping unsaved edits.
-    #[tool(annotations(read_only_hint = false, destructive_hint = false))]
+// ---------------------------------------------------------------- write tools (--allow-writes)
+
+#[tool_router(router = write_tools, vis = "pub")]
+impl Fretwire {
+    /// Export presets to a local Fretwire file before a write session.
+    /// May navigate and discard unsaved edits when it falls back to loading presets.
+    #[tool(annotations(read_only_hint = false, destructive_hint = true))]
     async fn backup_export(&self, Parameters(a): Parameters<BackupExportArgs>) -> R {
+        self.need_writes().await?;
         let banks = match a.banks {
             Some(b) if !b.is_empty() => b,
             _ => {
@@ -552,12 +580,7 @@ impl Fretwire {
         let count = c::export_setlists(&self.state, LogSink, a.path.clone(), banks).await?;
         Ok(format!("Exported {count} preset(s) to {}", a.path))
     }
-}
 
-// ---------------------------------------------------------------- write tools (--allow-writes)
-
-#[tool_router(router = write_tools, vis = "pub")]
-impl Fretwire {
     /// Load a preset on the pedal. Unsaved edits to the current one are lost.
     #[tool(annotations(read_only_hint = false, destructive_hint = true))]
     async fn preset_goto(&self, Parameters(a): Parameters<PresetGotoArgs>) -> R {
@@ -769,10 +792,12 @@ impl Fretwire {
     instructions = "fretwire edits a Line 6 HX Stomp (and other HX devices) over USB. Tools that \
                     need no pedal read fretwire export files and the model catalog; the rest talk \
                     to the connected device. Parameters are set in display units, as HX Edit \
-                    shows them. Nothing changes the pedal's flash unless a preset_save tool is \
-                    listed and called; edit-buffer changes are audible immediately and are \
+                    shows them. Preset flash writes require preset_save or install_presets_verified; \
+                    edit-buffer changes are audible immediately and are \
                     discarded by a preset change or power cycle. Before editing a preset the \
-                    user cares about, export it (backup_export)."
+                    user cares about, preserve its unsaved buffer before navigation or backup_export. \
+                    Empty-slot installation requires explicit scope and --allow-install; it supports \
+                    Helix Floor only. Keep the pedal idle during installation."
 )]
 impl ServerHandler for Fretwire {}
 

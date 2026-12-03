@@ -271,6 +271,8 @@ whichever one connects first holds the USB interface — a second session's `dev
 "Device or resource busy" until the first runs `device_disconnect` (or exits). The same applies
 to the GUI, the daemon and the CLI, which all claim the device the same way.
 
+The experimental [offline Floor snapshot helper](docs/snapshot-stomps.md) prepares candidate preset files.
+
 ## Talking to a real device
 
 Linux's default `uaccess` tags only `/dev/snd/*`, not the pedal's raw vendor USB node, so without

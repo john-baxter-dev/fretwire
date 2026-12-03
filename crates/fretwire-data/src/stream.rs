@@ -117,6 +117,24 @@ impl PresetStream {
         })
     }
 
+    /// Whether the offset table addresses the map, these keys in order, and the blob length twice.
+    pub fn has_offset_table_for(&self, keys: &[i64]) -> bool {
+        let [
+            HeaderSlot::MapStart,
+            entries @ ..,
+            HeaderSlot::TotalLen,
+            HeaderSlot::TotalLen,
+        ] = self.header_slots.as_slice()
+        else {
+            return false;
+        };
+        entries.len() == keys.len()
+            && entries
+                .iter()
+                .zip(keys)
+                .all(|(slot, key)| *slot == HeaderSlot::Key(*key))
+    }
+
     /// The header's offset table, as classified against the blob this stream was parsed from.
     /// Diagnostic — [`Self::to_blob`] consumes it directly.
     fn header_bytes(&self, map_at: usize, key_offsets: &[(i64, usize)], total: usize) -> Vec<u8> {

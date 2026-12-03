@@ -17,6 +17,7 @@ fretwire-core = { path = "../fretwire-core" }
 # The official Rust MCP SDK. Server over stdio only — no HTTP, no TLS backend.
 rmcp = { version = "3.2", default-features = false, features = ["server", "macros", "schemars", "transport-io"] }
 schemars = "1"
+sha2 = "0.10"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std"] }

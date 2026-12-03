@@ -12,6 +12,21 @@
 | Persistent writes: save preset/setlist, global settings | 🟡 low (data, not device) | risks corrupting *your data*; recoverable by factory reset / restoring a backup |
 | **Firmware update / flash / bootloader / DFU** | 🔴 **brick risk** | **do not capture, replay, or transmit. If seen in captures: document and avoid.** |
 
+### Guarded Helix Floor installation
+
+`fretwire-mcp` starts read-only by default. The empty-bank finder and plan tool
+are available; applying a plan is hidden unless an operator explicitly adds `--allow-install` to
+the server arguments. That opt-in enables a bounded workflow which checks the saved current
+preset and empty destinations, stages and compares each preset before saving, then checks saved
+readback. It rejects every destination with a saved document, including saved blank presets. It
+does not expose generic edit-buffer tools or arbitrary `preset_save`.
+
+A plan is not permission: show its exact placements and obtain user authorization before applying
+it. Keep the pedal idle throughout the operation; software USB ownership does not prevent use of
+the physical controls. On any mismatch, error, disconnect, or power interruption, stop and inspect
+device state and the full report. Do not retry or assume atomic rollback. This path is documented
+in [the guarded install guide](mcp-floor-install.md).
+
 ### Known lockup: the whole-preset write (op 21)
 A chunked op-21 write can wedge the device — reproduced three times in the field 2026-07-31 by
 dragging the mixer node, needing a power cycle each time. It is 🟡 (transient, flash untouched, no

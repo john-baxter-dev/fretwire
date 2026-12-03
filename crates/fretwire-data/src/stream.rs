@@ -117,6 +117,24 @@ impl PresetStream {
         })
     }
 
+    /// Whether the offset table addresses the map, these keys in order, and the blob length twice.
+    pub fn has_offset_table_for(&self, keys: &[i64]) -> bool {
+        let [
+            HeaderSlot::MapStart,
+            entries @ ..,
+            HeaderSlot::TotalLen,
+            HeaderSlot::TotalLen,
+        ] = self.header_slots.as_slice()
+        else {
+            return false;
+        };
+        entries.len() == keys.len()
+            && entries
+                .iter()
+                .zip(keys)
+                .all(|(slot, key)| *slot == HeaderSlot::Key(*key))
+    }
+
     /// The header's offset table, as classified against the blob this stream was parsed from.
     /// Diagnostic — [`Self::to_blob`] consumes it directly.
     fn header_bytes(&self, map_at: usize, key_offsets: &[(i64, usize)], total: usize) -> Vec<u8> {
@@ -1944,7 +1962,8 @@ pub fn is_empty_slot_reply(payload: &[u8]) -> bool {
     else {
         return false;
     };
-    matches!(map_get(&root.value, 104), Some(Value::Nil))
+    map_get(&root.value, ENVELOPE_KIND_KEY).and_then(Value::as_i64) == Some(0)
+        && matches!(map_get(&root.value, ENVELOPE_PRESET_KEY), Some(Value::Nil))
 }
 
 /// Scan the first `max_scan` bytes for the MessagePack root: the container value that decodes

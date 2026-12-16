@@ -797,9 +797,12 @@ pub fn table_for(pid: u16) -> &'static Table {
 /// own 3.80 firmware**: the Global Settings page tables (six ids per page — one per knob), the
 /// label table, the limits function (type, default, range) and the value formatter's name tables;
 /// ids 150-164 take theirs from the firmware's `HD2_AppDSP0` / `HD2_AppDSP1` model parameters.
-/// Then checked on a Floor over USB [2026-12-06]: all 67 ids answer, in the types declared here
-/// (every `Flag` reads back a bool, every `Choice` an int, every `Number` a float); writes of 27
-/// and every Global EQ id were captured from HX Edit, and 26 was written and read back.
+/// Then checked on a Floor over USB. On stock 3.80.0 [2026-12-09] all 66 ids answer, and each
+/// Global EQ id reads back the value written to it. The types declared here (every `Flag` reads
+/// back a bool, every `Choice` an int, every `Number` a float) were checked on 2026-12-06, on a
+/// custom 3.80.0 build whose additions this table leaves out (see `captures/floor_globals.md`),
+/// when 26 was also written and read back. Writes of 27 and every Global EQ id were captured
+/// from HX Edit.
 ///
 /// Labels are the Floor's menu text. Where that differs from the Stomp table's wording for the
 /// same id (27 is `Preset Numbering` here, `Preset Number` there), each pedal keeps its own.

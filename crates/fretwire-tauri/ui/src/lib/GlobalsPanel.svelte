@@ -101,8 +101,10 @@
           Show unidentified
         </label>
       {/if}
-      <!-- No Refresh: every setting follows the pedal live (device pushes), including changes made
-           on the pedal's own menus. Reading again is only offered when a read failed (below). -->
+      <!-- Rows follow the pedal's setting pushes live, but Refresh stays until those pushes are
+           confirmed on stock firmware for both the Floor and the Stomp: if they don't arrive,
+           this is the only way to re-read the panel. -->
+      <button class="row" onclick={() => onRefresh?.()} disabled={busy}>Refresh</button>
       <button class="row" onclick={() => onClose?.()}>Close</button>
     </div>
 
@@ -118,12 +120,7 @@
         <GlobalEq settings={eqRows} {busy} {onWrite} {onPreview} />
       {:else if !settings.length}
         <div class="empty">
-          {#if busy}
-            Reading the pedal…
-          {:else}
-            Nothing read yet.
-            <button class="row" onclick={() => onRefresh?.()}>Read the pedal</button>
-          {/if}
+          {busy ? "Reading the pedal…" : "Nothing read yet — press Refresh."}
         </div>
       {:else}
         {#each groups as [group, rows] (group)}

@@ -718,6 +718,12 @@ pub struct Table {
     pub menu_order: &'static [i64],
     /// Section order, the same contract as [`GROUPS`].
     pub groups: &'static [&'static str],
+    /// The id holding the tempo in BPM — the one a toolbar tempo field reads, writes and follows.
+    /// It differs by family (16 on a Stomp, 15 on a Floor, where 16 is some other float), so a UI
+    /// must take it from here, through [`Table::role_of`], never from a constant of its own.
+    pub tempo: Option<i64>,
+    /// The id saying what a tempo write applies to: per snapshot, per preset or global.
+    pub tempo_scope: Option<i64>,
     defaults: fn(i64) -> Option<f64>,
     ranges: fn(i64) -> Option<Range>,
 }
@@ -765,6 +771,18 @@ impl Table {
     pub fn range_of(&self, id: i64) -> Option<Range> {
         (self.ranges)(id)
     }
+
+    /// What `id` is to a UI beyond its own row: `"tempo"` or `"tempo_scope"` for this family's
+    /// [`Table::tempo`] and [`Table::tempo_scope`], `None` for anything else.
+    pub fn role_of(&self, id: i64) -> Option<&'static str> {
+        if self.tempo == Some(id) {
+            Some("tempo")
+        } else if self.tempo_scope == Some(id) {
+            Some("tempo_scope")
+        } else {
+            None
+        }
+    }
 }
 
 /// HX Stomp and HX Stomp XL — [`SETTINGS`], [`MENU_ORDER`], [`GROUPS`], [`default_of`].
@@ -773,6 +791,8 @@ pub static STOMP: Table = Table {
     settings: SETTINGS,
     menu_order: MENU_ORDER,
     groups: GROUPS,
+    tempo: Some(16),
+    tempo_scope: Some(14),
     defaults: default_of,
     // Never read off a Stomp: its numbers stay typed fields rather than sliders with guessed ends.
     ranges: |_| None,
@@ -811,6 +831,11 @@ pub static FLOOR: Table = Table {
     settings: FLOOR_SETTINGS,
     menu_order: FLOOR_MENU_ORDER,
     groups: FLOOR_GROUPS,
+    // `Global BPM`, the id HX Edit reads on connect. Id 16 answers on a Floor too, as a different
+    // float (123.0 against 15's 115.0 in the 2026-11-15 Restore Globals Only), and nothing names
+    // it yet.
+    tempo: Some(15),
+    tempo_scope: Some(14),
     defaults: floor_default_of,
     ranges: floor_range_of,
 };
@@ -1385,6 +1410,30 @@ mod tests {
         assert_eq!(FLOOR.default_of(161), Some(5.0));
         assert_eq!(FLOOR.default_of(199), Some(19.9));
         assert_eq!(FLOOR.default_of(203), Some(0.0));
+    }
+
+    /// The tempo a toolbar shows is the family's own BPM row: 16 on a Stomp, 15 on a Floor, where
+    /// 16 is another float the table doesn't name. Both scope rows are 14.
+    #[test]
+    fn each_family_names_its_own_tempo_ids() {
+        for t in [&STOMP, &FLOOR] {
+            let bpm = t.by_id(t.tempo.unwrap()).unwrap();
+            assert!(
+                matches!(bpm.kind, Kind::Number { unit: "BPM", .. }),
+                "{}: {} is not a BPM number",
+                t.family,
+                bpm.name
+            );
+            let scope = t.by_id(t.tempo_scope.unwrap()).unwrap();
+            assert!(matches!(scope.kind, Kind::Choice(_)), "{}", t.family);
+            assert_eq!(t.role_of(bpm.id), Some("tempo"));
+            assert_eq!(t.role_of(scope.id), Some("tempo_scope"));
+        }
+        assert_eq!(STOMP.tempo, Some(16));
+        assert_eq!(FLOOR.tempo, Some(15));
+        assert_eq!(FLOOR.role_of(16), None);
+        assert!(FLOOR.by_id(16).is_none());
+        assert_eq!(STOMP.role_of(15), None);
     }
 
     /// The pedal picks the table. The Floor gets its own; everything else keeps the Stomp's.

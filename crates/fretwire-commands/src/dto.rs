@@ -1077,6 +1077,10 @@ pub struct SettingDto {
     pub max: Option<f64>,
     pub step: Option<f64>,
     pub writable: bool,
+    /// `"tempo"` or `"tempo_scope"` on the connected pedal's tempo rows (`settings::Table::role_of`),
+    /// `null` on every other row. The toolbar's tempo field keys off this rather than an id of its
+    /// own, because the id differs by family: 16 on a Stomp, 15 on a Floor.
+    pub role: Option<String>,
 }
 
 impl SettingDto {
@@ -1136,6 +1140,7 @@ impl SettingDto {
                 max: None,
                 step: None,
                 writable: false,
+                role: None,
             },
             Some(s) => {
                 let (kind, labels, options, unit, off) = match s.kind {
@@ -1172,6 +1177,7 @@ impl SettingDto {
                     max: table.range_of(id).map(|r| r.max),
                     step: table.range_of(id).map(|r| r.step),
                     writable: true,
+                    role: table.role_of(id).map(str::to_string),
                 }
             }
         }
@@ -1222,7 +1228,7 @@ mod setting_tests {
             keys,
             [
                 "default", "group", "id", "kind", "labels", "max", "min", "name", "off", "options",
-                "step", "unit", "value", "writable"
+                "role", "step", "unit", "value", "writable"
             ]
         );
     }
@@ -1305,5 +1311,31 @@ mod setting_tests {
         );
         assert!(SettingDto::new(14, &Value::from(2)).value.is_i64());
         assert!(SettingDto::new(16, &Value::F32(120.0)).value.is_f64());
+    }
+
+    /// The toolbar finds the tempo by role, so each family's own BPM row carries it: 16 on a Stomp,
+    /// 15 on a Floor, where 16 is an unnamed float that must not be taken for the tempo.
+    #[test]
+    fn the_tempo_rows_say_so_per_family() {
+        use fretwire_core::fretwire_protocol::settings::{FLOOR, STOMP};
+        let role = |t, id, v: Value| SettingDto::new_in(t, id, &v).role;
+        assert_eq!(
+            role(&STOMP, 16, Value::F32(120.0)).as_deref(),
+            Some("tempo")
+        );
+        assert_eq!(
+            role(&STOMP, 14, Value::from(1)).as_deref(),
+            Some("tempo_scope")
+        );
+        assert_eq!(
+            role(&FLOOR, 15, Value::F32(115.0)).as_deref(),
+            Some("tempo")
+        );
+        assert_eq!(
+            role(&FLOOR, 14, Value::from(1)).as_deref(),
+            Some("tempo_scope")
+        );
+        assert_eq!(role(&FLOOR, 16, Value::F32(123.0)), None);
+        assert_eq!(role(&FLOOR, 27, Value::Boolean(true)), None);
     }
 }

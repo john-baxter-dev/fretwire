@@ -18,8 +18,8 @@ const throws = async (fn, frag, m) => {
 // Must match `SettingDto`'s serialized keys exactly — `dto.rs::setting_tests` pins the same list
 // from the Rust side. The two drifting renders `undefined` in the real app while the mock passes.
 const DTO_KEYS = [
-  "default", "group", "id", "kind", "labels", "max", "min", "name", "off", "options", "step",
-  "unit", "value", "writable",
+  "default", "group", "id", "kind", "labels", "max", "min", "name", "off", "options", "role",
+  "step", "unit", "value", "writable",
 ];
 
 const named = await mock.invoke("settings_read", { all: false });
@@ -142,8 +142,13 @@ ok(all.filter((s) => s.kind === "raw").every((s) => s.default === null), "raw id
 
 
 // --- the toolbar's BPM field reads and writes the same two ids ---
-// It is a second view of settings 16 and 14, not its own state, so the contract it depends on is
-// that `settings_read` carries both and a write echoes the new value back.
+// It is a second view of the tempo rows, not its own state, so the contract it depends on is that
+// `settings_read` carries both, marked by role (the ids differ by pedal: 16 on this mock Stomp, 15
+// on a Floor), and a write echoes the new value back.
+ok(named.filter((r) => r.role === "tempo").length === 1, "exactly one row is the tempo");
+ok(named.filter((r) => r.role === "tempo_scope").length === 1, "…and exactly one its scope");
+ok(byId(named, 16).role === "tempo" && byId(named, 14).role === "tempo_scope", "16 and 14 on a Stomp");
+ok(named.every((r) => "role" in r), "every row says whether it has a role, null if none");
 ok(byId(named, 16).kind === "number" && byId(named, 16).unit === "BPM", "tempo is a number in BPM");
 ok(byId(named, 14).kind === "choice", "tempo scope is a choice");
 ok(
@@ -152,7 +157,7 @@ ok(
 );
 const bpm = await mock.invoke("settings_write", { id: 16, value: 132.5 });
 ok(bpm.value === 132.5, `a fractional BPM survives the write, got ${bpm.value}`);
-ok(bpm.id === 16, "the write echoes the id the toolbar keys off");
+ok(bpm.id === 16 && bpm.role === "tempo", "the write echoes the row and its role");
 await mock.invoke("settings_write", { id: 16, value: 120 });
 
 // --- category colours ---

@@ -556,12 +556,13 @@
   // A global setting changed on the pedal (or the device echoed a write). These are the pedal's own
   // state, not the preset's, so they apply whether or not a preset is open: the Globals panel row,
   // and the other views of the same ids — the preset list's numbering (27) and the toolbar's tempo
-  // (16, 14) — follow the push the same way they follow the panel's own writes.
+  // (the connected pedal's tempo ids) — follow the push the same way they follow the panel's own
+  // writes.
   function applySettingPush(p) {
     globals = globals.map((s) => (s.id === p.id ? { ...s, value: p.value } : s));
     if (p.id === NUMBERING_ID && numbering.deviceBacked) applyDeviceNumbering(formForFlag(p.value));
-    if (p.id === TEMPO_ID && typeof p.value === "number") tempo = p.value;
-    if (p.id === TEMPO_SCOPE_ID && typeof p.value === "number") {
+    if (tempoId != null && p.id === tempoId && typeof p.value === "number") tempo = p.value;
+    if (tempoScopeId != null && p.id === tempoScopeId && typeof p.value === "number") {
       tempoScopeRaw = p.value;
       tempoScope = SCOPE_NAMES[p.value] ?? null;
     }
@@ -1226,13 +1227,19 @@
     }
   }
 
-  // Tempo lives in the globals namespace (id 16), but it is the one global anyone reaches for
-  // mid-session, so it gets a field in the toolbar rather than three clicks into an overlay.
+  // Tempo lives in the globals namespace, but it is the one global anyone reaches for mid-session,
+  // so it gets a field in the toolbar rather than three clicks into an overlay.
   //
-  // Id 14 says what a tempo write actually means — per snapshot, per preset, or global — and that
-  // changes the consequence enough to show alongside rather than leave the user guessing.
-  const TEMPO_ID = 16;
-  const TEMPO_SCOPE_ID = 14;
+  // The scope setting says what a tempo write actually means — per snapshot, per preset, or
+  // global — and that changes the consequence enough to show alongside rather than leave the user
+  // guessing.
+  //
+  // Which ids those are depends on the pedal (BPM is 16 on a Stomp, 15 on a Floor, where 16 is
+  // some other float), so they come from the backend's table for the connected pedal: the rows
+  // `settings_read` marks `role: "tempo"` and `role: "tempo_scope"`. Until a read has named them,
+  // no id is the tempo — and a pedal whose table names none simply gets no field.
+  let tempoId = $state(null);
+  let tempoScopeId = $state(null);
   // Preset numbering — a Global Setting the preset sidebar edits directly as well as the Globals
   // panel's own row. See `lib/numbering.svelte.js`.
   const NUMBERING_ID = 27;
@@ -1252,22 +1259,28 @@
   async function loadTempo() {
     try {
       const rows = await invoke("settings_read", { all: false });
-      const t = rows.find((r) => r.id === TEMPO_ID);
-      const sc = rows.find((r) => r.id === TEMPO_SCOPE_ID);
+      const t = rows.find((r) => r.role === "tempo");
+      const sc = rows.find((r) => r.role === "tempo_scope");
+      tempoId = t?.id ?? null;
+      tempoScopeId = sc?.id ?? null;
       tempo = typeof t?.value === "number" ? t.value : null;
       tempoScopeRaw = typeof sc?.value === "number" ? sc.value : null;
       tempoScope = SCOPE_NAMES[tempoScopeRaw] ?? null;
     } catch (e) {
-      tempo = null; // a device that doesn't answer id 16 simply gets no field
+      // A device that doesn't answer its tempo id simply gets no field, and no push is taken for
+      // the tempo of whichever pedal was read before.
+      tempo = null;
+      tempoId = null;
+      tempoScopeId = null;
     }
   }
 
   async function setTempo(v) {
     const n = Number(v);
-    if (!Number.isFinite(n) || n === tempo) return;
+    if (!Number.isFinite(n) || n === tempo || tempoId == null) return;
     tempoBusy = true;
     try {
-      const after = await invoke("settings_write", { id: TEMPO_ID, value: n });
+      const after = await invoke("settings_write", { id: tempoId, value: n });
       tempo = typeof after.value === "number" ? after.value : tempo;
       // Keep the globals panel honest if it is open behind this.
       globals = globals.map((s) => (s.id === after.id ? after : s));
@@ -1351,9 +1364,9 @@
       // does so unconditionally now, which is what stops the sidebar's own toggle from outranking
       // this row (they are two views of setting 27, not two settings).
       if (after.id === NUMBERING_ID) applyDeviceNumbering(formForFlag(after.value));
-      // …and the toolbar's BPM field is a second view of ids 16 and 14.
-      if (after.id === TEMPO_ID && typeof after.value === "number") tempo = after.value;
-      if (after.id === TEMPO_SCOPE_ID && typeof after.value === "number") {
+      // …and the toolbar's BPM field is a second view of the tempo rows.
+      if (after.role === "tempo" && typeof after.value === "number") tempo = after.value;
+      if (after.role === "tempo_scope" && typeof after.value === "number") {
         tempoScopeRaw = after.value;
         tempoScope = SCOPE_NAMES[after.value] ?? null;
       }

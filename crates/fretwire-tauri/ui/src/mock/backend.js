@@ -1369,12 +1369,15 @@ const DEFAULTS = new Map([
   [196, 8000], [197, 0.707], [198, 0], [199, 19.9], [200, 20100],
 ]);
 
+// `settings::Table::role_of` for the Stomp table.
+const TEMPO_ROLES = new Map([[16, "tempo"], [14, "tempo_scope"]]);
+
 function settingDto(id) {
   const d = SETTINGS.get(id);
   if (!d) {
     return { id, name: `Setting ${id}`, group: "Unidentified", kind: "raw", value: id % 3,
              labels: null, options: [], unit: "", off: null, default: null,
-             min: null, max: null, step: null, writable: false };
+             min: null, max: null, step: null, writable: false, role: null };
   }
   return {
     id, name: d.name, group: d.group, kind: d.kind, value: d.v,
@@ -1382,6 +1385,8 @@ function settingDto(id) {
     options: d.options ?? [], unit: d.unit ?? "",
     off: d.off ?? null, default: DEFAULTS.has(id) ? DEFAULTS.get(id) : null,
     min: d.min ?? null, max: d.max ?? null, step: d.step ?? null, writable: true,
+    // The mock is a Stomp, whose tempo is 16; a Floor's is 15. The UI keys off the role, not the id.
+    role: TEMPO_ROLES.get(id) ?? null,
   };
 }
 
@@ -2076,7 +2081,8 @@ if (typeof window !== "undefined") {
     /**
      * Change a global setting on the pedal's own menu, e.g. `fretwireMock.setting(192, 3.5)` for
      * the Global EQ's low gain or `fretwireMock.setting(27, true)` for preset numbering. The
-     * Globals panel (and the other views of 27/16/14) should follow without a Refresh.
+     * Globals panel (and the other views of 27 and the tempo rows) should follow without a
+     * Refresh.
      */
     setting(id, value) {
       const d = SETTINGS.get(id);

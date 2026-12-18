@@ -971,9 +971,10 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     ),
     choice(14, "Tempo Select", MIDI, PER),
     number(15, "Global BPM", MIDI, "BPM", None),
-    // The tempo in use, as on a Stomp. Its menu field is labelled `Global BPM` (see FLOOR's tempo
-    // ids); `BPM` is the Stomp table's name for the same id, not text seen on a Floor. [hypothesis]
-    number(16, "BPM", MIDI, "BPM", None),
+    // The tempo in use, as on a Stomp. The menu's one `Global BPM` field edits 16 or 15, whichever
+    // Tempo Select picks (see FLOOR's tempo ids), so both carry its label; a UI shows only the one
+    // picked, as the pedal does.
+    number(16, "Global BPM", MIDI, "BPM", None),
     choice(
         17,
         "Stomp Select",

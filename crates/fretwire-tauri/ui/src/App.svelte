@@ -21,6 +21,7 @@
     formForFlag,
   } from "./lib/numbering.svelte.js";
   import GlobalsPanel from "./lib/GlobalsPanel.svelte";
+  import { activeTempo, panelRows } from "./lib/tempo.js";
   import { livePreviewer } from "./lib/livewrite.js";
 
 
@@ -1258,9 +1259,7 @@
       : `Tempo, ${SCOPE_NAMES[tempoScopeRaw] ?? "scope unknown"}. Writes the pedal immediately.`,
   );
   let tempoScopeRaw = $state(null);
-  const activeTempoId = $derived(
-    tempoScopeRaw === 2 && tempoGlobalId != null ? tempoGlobalId : tempoId,
-  );
+  const activeTempoId = $derived(activeTempo(tempoId, tempoGlobalId, tempoScopeRaw));
   const tempo = $derived(
     activeTempoId != null && typeof tempoValues[activeTempoId] === "number"
       ? tempoValues[activeTempoId]
@@ -2254,7 +2253,7 @@
 
 {#if showGlobals}
   <GlobalsPanel
-    settings={globals}
+    settings={globalsRaw ? globals : panelRows(globals)}
     busy={globalsBusy}
     showRaw={globalsRaw}
     onClose={() => (showGlobals = false)}

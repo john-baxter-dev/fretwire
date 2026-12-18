@@ -1385,7 +1385,7 @@ function settingDto(id) {
     options: d.options ?? [], unit: d.unit ?? "",
     off: d.off ?? null, default: DEFAULTS.has(id) ? DEFAULTS.get(id) : null,
     min: d.min ?? null, max: d.max ?? null, step: d.step ?? null, writable: true,
-    // The mock is a Stomp, whose tempo is 16; a Floor's is 15. The UI keys off the role, not the id.
+    // The mock is a Stomp. The UI keys off the role, not the id, as each pedal's table names its own.
     role: TEMPO_ROLES.get(id) ?? null,
   };
 }

@@ -719,11 +719,15 @@ pub struct Table {
     /// Section order, the same contract as [`GROUPS`].
     pub groups: &'static [&'static str],
     /// The id holding the tempo in BPM — the one a toolbar tempo field reads, writes and follows.
-    /// It differs by family (16 on a Stomp, 15 on a Floor, where 16 is some other float), so a UI
-    /// must take it from here, through [`Table::role_of`], never from a constant of its own.
+    /// Each family names its own, so a UI must take it from here, through [`Table::role_of`],
+    /// never from a constant of its own. It is 16 on both tables today.
     pub tempo: Option<i64>,
     /// The id saying what a tempo write applies to: per snapshot, per preset or global.
     pub tempo_scope: Option<i64>,
+    /// The id holding the stored global tempo, where the family keeps it apart from [`Table::tempo`]:
+    /// while [`Table::tempo_scope`] reads Global (2), this is the tempo the pedal plays, and the one
+    /// a toolbar shows and writes. 15 on a Floor; none on a Stomp, where nobody has looked.
+    pub tempo_global: Option<i64>,
     defaults: fn(i64) -> Option<f64>,
     ranges: fn(i64) -> Option<Range>,
 }
@@ -777,6 +781,8 @@ impl Table {
     pub fn role_of(&self, id: i64) -> Option<&'static str> {
         if self.tempo == Some(id) {
             Some("tempo")
+        } else if self.tempo_global == Some(id) {
+            Some("tempo_global")
         } else if self.tempo_scope == Some(id) {
             Some("tempo_scope")
         } else {
@@ -793,6 +799,7 @@ pub static STOMP: Table = Table {
     groups: GROUPS,
     tempo: Some(16),
     tempo_scope: Some(14),
+    tempo_global: None,
     defaults: default_of,
     // Never read off a Stomp: its numbers stay typed fields rather than sliders with guessed ends.
     ranges: |_| None,
@@ -817,7 +824,7 @@ pub fn table_for(pid: u16) -> &'static Table {
 /// own 3.80 firmware**: the Global Settings page tables (six ids per page — one per knob), the
 /// label table, the limits function (type, default, range) and the value formatter's name tables;
 /// ids 150-164 take theirs from the firmware's `HD2_AppDSP0` / `HD2_AppDSP1` model parameters.
-/// Then checked on a Floor over USB. On stock 3.80.0 [2026-12-09] all 66 ids answer, and each
+/// Then checked on a Floor over USB. On stock 3.80.0 [2026-12-09] all 67 ids answer, and each
 /// Global EQ id reads back the value written to it. The types declared here (every `Flag` reads
 /// back a bool, every `Choice` an int, every `Number` a float) were checked on 2026-12-06, on a
 /// custom 3.80.0 build whose additions this table leaves out (see `captures/floor_globals.md`),
@@ -831,11 +838,12 @@ pub static FLOOR: Table = Table {
     settings: FLOOR_SETTINGS,
     menu_order: FLOOR_MENU_ORDER,
     groups: FLOOR_GROUPS,
-    // `Global BPM`, the id HX Edit reads on connect. Id 16 answers on a Floor too, as a different
-    // float (123.0 against 15's 115.0 in the 2026-11-15 Restore Globals Only), and nothing names
-    // it yet.
-    tempo: Some(15),
+    // The menu's `Global BPM` field shows whichever of these two Tempo Select (14) picks: 16 under
+    // Per Preset, where tap tempo moves 16 and a preset reload puts it back; 15 under Global, where
+    // tap tempo and the knob move 15 (screen grabs, 2026-12-18, `captures/floor_globals_screen_ce1.md`).
+    tempo: Some(16),
     tempo_scope: Some(14),
+    tempo_global: Some(15),
     defaults: floor_default_of,
     ranges: floor_range_of,
 };
@@ -963,6 +971,9 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     ),
     choice(14, "Tempo Select", MIDI, PER),
     number(15, "Global BPM", MIDI, "BPM", None),
+    // The tempo in use, as on a Stomp. Its menu field is labelled `Global BPM` (see FLOOR's tempo
+    // ids); `BPM` is the Stomp table's name for the same id, not text seen on a Floor. [hypothesis]
+    number(16, "BPM", MIDI, "BPM", None),
     choice(
         17,
         "Stomp Select",
@@ -1077,7 +1088,7 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
         IO,
         &[
             (1, "Multi"),
-            (2, "1/4\"+XLR"),
+            (2, "1/4\" + XLR"),
             (3, "1/4\""),
             (4, "XLR"),
             (5, "Digital"),
@@ -1116,7 +1127,7 @@ pub const FLOOR_MENU_ORDER: &[i64] = &[
     7,   // page 4
     73, 65, 27, 103, 104, 128, // Preferences, page 1
     127, 136, // page 2
-    9, 10, 13, 76, 14, 15, // MIDI/Tempo, page 1
+    9, 10, 13, 76, 14, 15, 16, // MIDI/Tempo, page 1 (15 and 16 share the sixth knob)
     11, 12, 77, 79, 135, // page 2
     17, 18, 19, 67, 20, 117, // Footswitches
     68, 69, 70, 66, 71, 72, // EXP Pedals
@@ -1141,9 +1152,10 @@ pub const FLOOR_GROUPS: &[&str] = &[
 /// its own spans (see `GlobalEq.svelte`).
 pub fn floor_range_of(id: i64) -> Option<Range> {
     let (min, max, step) = match id {
-        15 => (20.0, 240.0, 0.1),
-        // 19.9 Hz is "off", the bottom of the range.
-        150 => (19.9, 400.0, 0.1),
+        // Both ends measured on 16; 15 was moved one 0.1 step.
+        15 | 16 => (20.0, 240.0, 0.1),
+        // 19.9 Hz is "off", the bottom of the range; above it the knob moves in whole Hz.
+        150 => (19.9, 400.0, 1.0),
         153 | 164 => (-60.0, 18.0, 0.1),
         _ => return None,
     };
@@ -1159,10 +1171,10 @@ pub fn floor_default_of(id: i64) -> Option<f64> {
         2 | 3 | 4 | 5 | 8 | 10 | 19 | 27 | 31 | 65 | 79 | 203 => 0.0,
         6 | 9 => 0.0,
         12 | 13 => 3.0,
-        7 | 14 | 17 | 66 | 71 | 72 => 1.0,
-        15 => 120.0,
-        18 | 20 | 32 | 67 | 68 | 69 | 70 | 73 | 76 | 102 | 103 | 104 | 117 | 126 | 127 | 128
-        | 135 | 136 => 0.0,
+        7 | 14 | 17 | 66 | 71 | 72 | 127 => 1.0,
+        15 | 16 => 120.0,
+        18 | 20 | 32 | 67 | 68 | 69 | 70 | 73 | 76 | 102 | 103 | 104 | 117 | 126 | 128 | 135
+        | 136 => 0.0,
         77 => 3.0,
         150 => 19.9,
         153 | 164 => 0.0,
@@ -1407,13 +1419,16 @@ mod tests {
             }
         }
         assert_eq!(FLOOR.default_of(15), Some(120.0));
+        assert_eq!(FLOOR.default_of(16), Some(120.0));
+        assert_eq!(FLOOR.default_of(127), Some(1.0));
         assert_eq!(FLOOR.default_of(161), Some(5.0));
         assert_eq!(FLOOR.default_of(199), Some(19.9));
         assert_eq!(FLOOR.default_of(203), Some(0.0));
     }
 
-    /// The tempo a toolbar shows is the family's own BPM row: 16 on a Stomp, 15 on a Floor, where
-    /// 16 is another float the table doesn't name. Both scope rows are 14.
+    /// The tempo a toolbar shows is the family's own BPM row: 16 on both, the tempo in use. A Floor
+    /// also names 15, the stored global tempo the pedal plays while Tempo Select is Global. Both
+    /// scope rows are 14.
     #[test]
     fn each_family_names_its_own_tempo_ids() {
         for t in [&STOMP, &FLOOR] {
@@ -1430,9 +1445,10 @@ mod tests {
             assert_eq!(t.role_of(scope.id), Some("tempo_scope"));
         }
         assert_eq!(STOMP.tempo, Some(16));
-        assert_eq!(FLOOR.tempo, Some(15));
-        assert_eq!(FLOOR.role_of(16), None);
-        assert!(FLOOR.by_id(16).is_none());
+        assert_eq!(FLOOR.tempo, Some(16));
+        assert_eq!(FLOOR.role_of(15), Some("tempo_global"));
+        assert_eq!(FLOOR.by_id(15).unwrap().name, "Global BPM");
+        assert_eq!(STOMP.tempo_global, None);
         assert_eq!(STOMP.role_of(15), None);
     }
 

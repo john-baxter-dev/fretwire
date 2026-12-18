@@ -561,7 +561,7 @@
   function applySettingPush(p) {
     globals = globals.map((s) => (s.id === p.id ? { ...s, value: p.value } : s));
     if (p.id === NUMBERING_ID && numbering.deviceBacked) applyDeviceNumbering(formForFlag(p.value));
-    if (tempoId != null && p.id === tempoId && typeof p.value === "number") tempo = p.value;
+    noteTempo(p.id, p.value);
     if (tempoScopeId != null && p.id === tempoScopeId && typeof p.value === "number") {
       tempoScopeRaw = p.value;
       tempoScope = SCOPE_NAMES[p.value] ?? null;
@@ -1234,18 +1234,21 @@
   // global — and that changes the consequence enough to show alongside rather than leave the user
   // guessing.
   //
-  // Which ids those are depends on the pedal (BPM is 16 on a Stomp, 15 on a Floor, where 16 is
-  // some other float), so they come from the backend's table for the connected pedal: the rows
-  // `settings_read` marks `role: "tempo"` and `role: "tempo_scope"`. Until a read has named them,
-  // no id is the tempo — and a pedal whose table names none simply gets no field.
+  // Which ids those are depends on the pedal, so they come from the backend's table for the
+  // connected pedal: the rows `settings_read` marks `role: "tempo"` (the tempo in use, 16 on both
+  // families), `"tempo_global"` (a Floor's stored global tempo, 15, which the pedal plays while
+  // the scope is Global) and `"tempo_scope"`. Until a read has named them, no id is the tempo —
+  // and a pedal whose table names none simply gets no field.
   let tempoId = $state(null);
+  let tempoGlobalId = $state(null);
   let tempoScopeId = $state(null);
+  // The last value seen for each tempo id; the field shows the one the scope picks.
+  let tempoValues = $state({});
   // Preset numbering — a Global Setting the preset sidebar edits directly as well as the Globals
   // panel's own row. See `lib/numbering.svelte.js`.
   const NUMBERING_ID = 27;
   const SCOPE_NAMES = { 0: "per snapshot", 1: "per preset", 2: "global" };
 
-  let tempo = $state(null);
   let tempoScope = $state(null);
   let tempoBusy = $state(false);
 
@@ -1255,33 +1258,51 @@
       : `Tempo, ${SCOPE_NAMES[tempoScopeRaw] ?? "scope unknown"}. Writes the pedal immediately.`,
   );
   let tempoScopeRaw = $state(null);
+  const activeTempoId = $derived(
+    tempoScopeRaw === 2 && tempoGlobalId != null ? tempoGlobalId : tempoId,
+  );
+  const tempo = $derived(
+    activeTempoId != null && typeof tempoValues[activeTempoId] === "number"
+      ? tempoValues[activeTempoId]
+      : null,
+  );
+  function noteTempo(id, value) {
+    if (id != null && (id === tempoId || id === tempoGlobalId) && typeof value === "number") {
+      tempoValues = { ...tempoValues, [id]: value };
+    }
+  }
 
   async function loadTempo() {
     try {
       const rows = await invoke("settings_read", { all: false });
       const t = rows.find((r) => r.role === "tempo");
+      const g = rows.find((r) => r.role === "tempo_global");
       const sc = rows.find((r) => r.role === "tempo_scope");
       tempoId = t?.id ?? null;
+      tempoGlobalId = g?.id ?? null;
       tempoScopeId = sc?.id ?? null;
-      tempo = typeof t?.value === "number" ? t.value : null;
+      tempoValues = {};
+      noteTempo(tempoId, t?.value);
+      noteTempo(tempoGlobalId, g?.value);
       tempoScopeRaw = typeof sc?.value === "number" ? sc.value : null;
       tempoScope = SCOPE_NAMES[tempoScopeRaw] ?? null;
     } catch (e) {
       // A device that doesn't answer its tempo id simply gets no field, and no push is taken for
       // the tempo of whichever pedal was read before.
-      tempo = null;
+      tempoValues = {};
       tempoId = null;
+      tempoGlobalId = null;
       tempoScopeId = null;
     }
   }
 
   async function setTempo(v) {
     const n = Number(v);
-    if (!Number.isFinite(n) || n === tempo || tempoId == null) return;
+    if (!Number.isFinite(n) || n === tempo || activeTempoId == null) return;
     tempoBusy = true;
     try {
-      const after = await invoke("settings_write", { id: tempoId, value: n });
-      tempo = typeof after.value === "number" ? after.value : tempo;
+      const after = await invoke("settings_write", { id: activeTempoId, value: n });
+      noteTempo(after.id, after.value);
       // Keep the globals panel honest if it is open behind this.
       globals = globals.map((s) => (s.id === after.id ? after : s));
     } catch (e) {
@@ -1365,7 +1386,7 @@
       // this row (they are two views of setting 27, not two settings).
       if (after.id === NUMBERING_ID) applyDeviceNumbering(formForFlag(after.value));
       // …and the toolbar's BPM field is a second view of the tempo rows.
-      if (after.role === "tempo" && typeof after.value === "number") tempo = after.value;
+      noteTempo(after.id, after.value);
       if (after.role === "tempo_scope" && typeof after.value === "number") {
         tempoScopeRaw = after.value;
         tempoScope = SCOPE_NAMES[after.value] ?? null;

@@ -1077,9 +1077,10 @@ pub struct SettingDto {
     pub max: Option<f64>,
     pub step: Option<f64>,
     pub writable: bool,
-    /// `"tempo"` or `"tempo_scope"` on the connected pedal's tempo rows (`settings::Table::role_of`),
-    /// `null` on every other row. The toolbar's tempo field keys off this rather than an id of its
-    /// own, because the id differs by family: 16 on a Stomp, 15 on a Floor.
+    /// `"tempo"`, `"tempo_global"` or `"tempo_scope"` on the connected pedal's tempo rows
+    /// (`settings::Table::role_of`), `null` on every other row. The toolbar's tempo field keys off
+    /// this rather than an id of its own, because the ids are each family's own: a Floor keeps its
+    /// global tempo (15) apart from the tempo in use (16), a Stomp names only 16.
     pub role: Option<String>,
 }
 
@@ -1313,8 +1314,8 @@ mod setting_tests {
         assert!(SettingDto::new(16, &Value::F32(120.0)).value.is_f64());
     }
 
-    /// The toolbar finds the tempo by role, so each family's own BPM row carries it: 16 on a Stomp,
-    /// 15 on a Floor, where 16 is an unnamed float that must not be taken for the tempo.
+    /// The toolbar finds the tempo by role, so each family's own BPM row carries it: 16 on both. A
+    /// Floor's 15 is its stored global tempo, which the toolbar uses while Tempo Select is Global.
     #[test]
     fn the_tempo_rows_say_so_per_family() {
         use fretwire_core::fretwire_protocol::settings::{FLOOR, STOMP};
@@ -1328,14 +1329,18 @@ mod setting_tests {
             Some("tempo_scope")
         );
         assert_eq!(
-            role(&FLOOR, 15, Value::F32(115.0)).as_deref(),
+            role(&FLOOR, 16, Value::F32(123.0)).as_deref(),
             Some("tempo")
         );
         assert_eq!(
             role(&FLOOR, 14, Value::from(1)).as_deref(),
             Some("tempo_scope")
         );
-        assert_eq!(role(&FLOOR, 16, Value::F32(123.0)), None);
+        assert_eq!(
+            role(&FLOOR, 15, Value::F32(115.0)).as_deref(),
+            Some("tempo_global")
+        );
+        assert_eq!(role(&STOMP, 15, Value::F32(115.0)), None);
         assert_eq!(role(&FLOOR, 27, Value::Boolean(true)), None);
     }
 }

@@ -820,16 +820,20 @@ pub fn table_for(pid: u16) -> &'static Table {
 
 /// **Helix Floor**, firmware 3.80.
 ///
-/// Not read off menus one change at a time like the Stomp table. Read **offline from the Floor's
-/// own 3.80 firmware**: the Global Settings page tables (six ids per page — one per knob), the
-/// label table, the limits function (type, default, range) and the value formatter's name tables;
-/// ids 150-164 take theirs from the firmware's `HD2_AppDSP0` / `HD2_AppDSP1` model parameters.
-/// Then checked on a Floor over USB. On stock 3.80.0 [2026-12-09] all 67 ids answer, and each
-/// Global EQ id reads back the value written to it. The types declared here (every `Flag` reads
-/// back a bool, every `Choice` an int, every `Number` a float) were checked on 2026-12-06, on a
-/// custom 3.80.0 build whose additions this table leaves out (see `captures/floor_globals.md`),
-/// when 26 was also written and read back. Writes of 27 and every Global EQ id were captured
-/// from HX Edit.
+/// The Floor's 3.80 firmware served as a map of where to look: its Global Settings page tables,
+/// label table, limits function and value formatter gave the first draft. Every part kept here
+/// has since been **observed on a Floor**, except the few tagged `[hypothesis]` where they stand.
+///
+/// - **On the pedal's screen** [2026-12-18]: for every menu setting, its label, every option (value
+///   and name), both ends and the step of each range, and its default (what pressing the knob
+///   resets it to). Each value was read back over USB (op 24) beside every screen grab. See
+///   `captures/floor_globals_screen_ce1.md` and its sheet.
+/// - **Over USB on stock 3.80.0** [2026-12-09]: all 67 ids answer, each with the type declared
+///   here (every `Flag` a bool, every `Choice` an int, every `Number` a float). Each Global EQ id
+///   reads back the value written to it, and Reset Global EQ (op 77) gives the defaults below.
+///   See `captures/floor_globals.md`, which also has HX Edit's own writes of 27 and the EQ.
+/// - **Not observed**, tagged `[hypothesis]`: the range ends and default of 15 (measured on 16,
+///   which shares its menu field), and the Global EQ's labels, units and "Off" ends.
 ///
 /// Labels are the Floor's menu text. Where that differs from the Stomp table's wording for the
 /// same id (27 is `Preset Numbering` here, `Preset Number` there), each pedal keeps its own.
@@ -1100,8 +1104,9 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     choice(160, "Re-amp Src (USB 7)", IO, REAMP),
     choice(161, "Re-amp Src (USB 8)", IO, REAMP),
     number(164, "Digital Out Level", IO, "dB", None),
-    // The Global EQ: the same ids and meanings as the Stomp's, confirmed on a Floor from HX Edit's
-    // writes [2026-12-06], so the same labels and sentinels.
+    // The Global EQ: the same ids and meanings as the Stomp's, confirmed on a Floor over USB (HX
+    // Edit's writes [2026-12-06], fretwire's own on stock [2026-12-09]). [hypothesis] The labels,
+    // the units and the 19.9 Hz / 20100 Hz "Off" ends haven't been seen on a Floor's screen yet.
     number(190, "Low Freq", EQ, "Hz", None),
     number(191, "Low Q", EQ, "", None),
     number(192, "Low Gain", EQ, "dB", None),
@@ -1117,9 +1122,8 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     flag(203, "Global EQ", EQ, "On", "Off"),
 ];
 
-/// The Floor's Global Settings pages, knob by knob, as its 3.80 firmware lays them out — six ids a
-/// page, pages in order, sections in [`FLOOR_GROUPS`] order. Global EQ is its own menu, as on the
-/// Stomp, and leads.
+/// The Floor's Global Settings pages, knob by knob — six ids a page, pages in order, sections in
+/// [`FLOOR_GROUPS`] order. Global EQ is its own menu, as on the Stomp, and leads.
 pub const FLOOR_MENU_ORDER: &[i64] = &[
     203, 199, 200, 190, 191, 192, 193, 194, 195, 196, 197, 198, // Global EQ
     31, 8, 32, 150, 159, 153, // Ins/Outs, page 1
@@ -1148,12 +1152,13 @@ pub const FLOOR_GROUPS: &[&str] = &[
     "Displays",
 ];
 
-/// The Floor's continuous settings and the span each moves over, from its firmware's limits
-/// function and the `HD2_AppDSP0/1` parameter ranges. The Global EQ draws its own controls and keeps
-/// its own spans (see `GlobalEq.svelte`).
+/// The Floor's continuous settings and the span each moves over: both ends and the step each
+/// seen on the pedal's screen [2026-12-18]. The Global EQ draws its own controls and keeps its own
+/// spans (see `GlobalEq.svelte`).
 pub fn floor_range_of(id: i64) -> Option<Range> {
     let (min, max, step) = match id {
-        // Both ends measured on 16; 15 was moved one 0.1 step.
+        // Both ends measured on 16. [hypothesis] for 15, which shares the menu field but was only
+        // moved one 0.1 step.
         15 | 16 => (20.0, 240.0, 0.1),
         // 19.9 Hz is "off", the bottom of the range; above it the knob moves in whole Hz.
         150 => (19.9, 400.0, 1.0),
@@ -1163,9 +1168,10 @@ pub fn floor_range_of(id: i64) -> Option<Range> {
     Some(Range { min, max, step })
 }
 
-/// The Floor's factory values — **every** id, unlike the Stomp's, because these come from the
-/// firmware's limits function rather than from watching knobs reset. The Global EQ's agree with
-/// the Stomp's and with what HX Edit's Reset Global EQ put back on a Floor [2026-12-06].
+/// The Floor's factory values — **every** id, unlike the Stomp's. Each menu setting's is what
+/// pressing its knob resets it to, seen on the pedal's screen [2026-12-18]. The Global EQ's are
+/// what Reset Global EQ put back, over USB from HX Edit [2026-12-06] and fretwire on stock
+/// [2026-12-09]. [hypothesis] 15's 120 is the firmware's; its knob press was seen only on 16.
 pub fn floor_default_of(id: i64) -> Option<f64> {
     Some(match id {
         0 | 1 | 11 | 25 | 26 => 1.0,

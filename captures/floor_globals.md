@@ -6,8 +6,7 @@ Two of the owner's own HX Edit sessions with a **Helix Floor (0e41:4248)**, reco
 Global Settings traffic only.
 
 Firmware: on 2026-11-15 the unit ran **stock 3.80.0**. On 2026-12-06 it ran a custom build
-of 3.80.0 that changes the Headphones Monitor menu and adds a setting on id 74; it does not
-touch the Global EQ, which is all that session exercised. Nothing below depends on either change.
+of 3.80.0, whose additions don't touch the Global EQ, which is all that session exercised. Nothing below depends on it.
 
 ## Re-checked on stock 3.80.0 (2026-12-09)
 

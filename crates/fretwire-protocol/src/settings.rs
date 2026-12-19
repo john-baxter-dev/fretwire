@@ -828,9 +828,10 @@ pub fn table_for(pid: u16) -> &'static Table {
 ///   its label, every option (value and name), both ends and the step of each range, and its
 ///   default (what pressing the knob resets it to). Each value was read back over USB (op 24)
 ///   beside every screen grab. See `captures/floor_globals_screen_ce1.md` and its sheet.
-/// - **Over USB on stock 3.80.0** [2026-12-09]: all 67 ids answer, each with the type declared
-///   here (every `Flag` a bool, every `Choice` an int, every `Number` a float). Each Global EQ id
-///   reads back the value written to it, and Reset Global EQ (op 77) gives the defaults below.
+/// - **Over USB on stock 3.80.0**: all 67 ids answer, each with the type declared here (every
+///   `Flag` a bool, every `Choice` an int, every `Number` a float) [2026-11-15]. Each Global EQ id
+///   reads back the value written to it, and Reset Global EQ (op 77) gives the defaults below
+///   [2026-12-09].
 ///   See `captures/floor_globals.md`, which also has HX Edit's own writes of 27 and the EQ.
 ///
 /// Labels are the Floor's menu text. Where that differs from the Stomp table's wording for the

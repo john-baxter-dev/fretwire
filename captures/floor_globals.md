@@ -12,15 +12,15 @@ of 3.80.0, whose additions don't touch the Global EQ, which is all that session 
 
 1. **Draft:** read offline from Line 6's stock 3.80.0 update file, as a map of where to look. It gave
    the menu pages, labels, types, defaults and ranges. No firmware bytes or code are in this repo.
-2. **Checked over USB on stock 3.80.0** (2026-12-09, below): all 67 ids answer, each with the type
-   the table declares. Every Global EQ id reads back the value written to it, and Reset Global EQ
-   gives the table's defaults.
+2. **Checked over USB on stock 3.80.0** (below): all 67 ids answer, each with the type the table
+   declares (the Restore Globals Only push of 2026-11-15 reports every one). Every Global EQ id
+   reads back the value written to it, and Reset Global EQ gives the table's defaults (2026-12-09).
 3. **Checked on the pedal's screen** (2026-12-18 and 19, `floor_globals_screen_ce1.md`): every
    Global Settings menu setting and every Global EQ control was stepped through, with a screen grab
    and an op 24 read-back at each step. That gave each one's label, every option (value and name),
    both range ends and the step, and the default (what pressing the knob resets it to). The unit
-   ran a custom 3.80.0 build. It adds settings of its own, which the table leaves out, and doesn't
-   change the stock ones checked here.
+   ran a custom build of stock 3.80.0. It adds settings of its own and extra Headphones Monitor
+   options; the table leaves both out.
 
 Every part of every row now rests on steps 2 and 3. Step 3 also corrected the draft:
 - Global BPM's field edits 16 or 15, depending on Tempo Select, so the table has a row for each and

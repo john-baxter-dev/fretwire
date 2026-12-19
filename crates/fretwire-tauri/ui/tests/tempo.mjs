@@ -16,10 +16,10 @@ const floor = (scope) => [
 ];
 const ids = (rows) => rows.map((r) => r.id).join(",");
 
-ok(ids(panelRows(floor(1))) === "14,16,27", "Per Preset shows the tempo in use (16)");
-ok(ids(panelRows(floor(0))) === "14,16,27", "Per Snapshot shows the tempo in use (16)");
-ok(ids(panelRows(floor(2))) === "14,15,27", "Global shows the stored global tempo (15)");
-ok(ids(panelRows(floor(null))) === "14,16,27", "an unread scope shows the tempo in use");
+ok(ids(panelRows(floor(1))) === "14,16,27", "Per Preset shows the preset tempo (16)");
+ok(ids(panelRows(floor(0))) === "14,16,27", "Per Snapshot shows the snapshot tempo (16)");
+ok(ids(panelRows(floor(2))) === "14,15,27", "Global shows the global tempo (15)");
+ok(ids(panelRows(floor(null))) === "14,16,27", "an unread scope shows 16");
 
 const stomp = [row(14, "tempo_scope", 2), row(16, "tempo", 120)];
 ok(panelRows(stomp) === stomp, "a table with no global tempo row is left alone");

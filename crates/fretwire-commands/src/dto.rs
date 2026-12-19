@@ -1080,7 +1080,7 @@ pub struct SettingDto {
     /// `"tempo"`, `"tempo_global"` or `"tempo_scope"` on the connected pedal's tempo rows
     /// (`settings::Table::role_of`), `null` on every other row. The toolbar's tempo field keys off
     /// this rather than an id of its own, because the ids are each family's own: a Floor keeps its
-    /// global tempo (15) apart from the tempo in use (16), a Stomp names only 16.
+    /// global tempo (15) apart from the preset's or snapshot's (16), a Stomp names only 16.
     pub role: Option<String>,
 }
 
@@ -1315,7 +1315,7 @@ mod setting_tests {
     }
 
     /// The toolbar finds the tempo by role, so each family's own BPM row carries it: 16 on both. A
-    /// Floor's 15 is its stored global tempo, which the toolbar uses while Tempo Select is Global.
+    /// Floor's 15 is its global tempo, which the toolbar uses while Tempo Select is Global.
     #[test]
     fn the_tempo_rows_say_so_per_family() {
         use fretwire_core::fretwire_protocol::settings::{FLOOR, STOMP};

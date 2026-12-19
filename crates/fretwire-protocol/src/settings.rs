@@ -724,9 +724,9 @@ pub struct Table {
     pub tempo: Option<i64>,
     /// The id saying what a tempo write applies to: per snapshot, per preset or global.
     pub tempo_scope: Option<i64>,
-    /// The id holding the stored global tempo, where the family keeps it apart from [`Table::tempo`]:
-    /// while [`Table::tempo_scope`] reads Global (2), this is the tempo the pedal plays, and the one
-    /// a toolbar shows and writes. 15 on a Floor; none on a Stomp, where nobody has looked.
+    /// The id holding the global tempo, where the family keeps it apart from [`Table::tempo`]: while
+    /// [`Table::tempo_scope`] reads Global (2), this is the tempo the pedal plays, and the one a
+    /// toolbar shows and writes. 15 on a Floor; none on a Stomp, where nobody has looked.
     pub tempo_global: Option<i64>,
     defaults: fn(i64) -> Option<f64>,
     ranges: fn(i64) -> Option<Range>,
@@ -822,18 +822,16 @@ pub fn table_for(pid: u16) -> &'static Table {
 ///
 /// The Floor's 3.80 firmware served as a map of where to look: its Global Settings page tables,
 /// label table, limits function and value formatter gave the first draft. Every part kept here
-/// has since been **observed on a Floor**, except the few tagged `[hypothesis]` where they stand.
+/// has since been **observed on a Floor**:
 ///
-/// - **On the pedal's screen** [2026-12-18]: for every menu setting, its label, every option (value
-///   and name), both ends and the step of each range, and its default (what pressing the knob
-///   resets it to). Each value was read back over USB (op 24) beside every screen grab. See
-///   `captures/floor_globals_screen_ce1.md` and its sheet.
+/// - **On the pedal's screen** [2026-12-18]: for every menu setting and every Global EQ control,
+///   its label, every option (value and name), both ends and the step of each range, and its
+///   default (what pressing the knob resets it to). Each value was read back over USB (op 24)
+///   beside every screen grab. See `captures/floor_globals_screen_ce1.md` and its sheet.
 /// - **Over USB on stock 3.80.0** [2026-12-09]: all 67 ids answer, each with the type declared
 ///   here (every `Flag` a bool, every `Choice` an int, every `Number` a float). Each Global EQ id
 ///   reads back the value written to it, and Reset Global EQ (op 77) gives the defaults below.
 ///   See `captures/floor_globals.md`, which also has HX Edit's own writes of 27 and the EQ.
-/// - **Not observed**, tagged `[hypothesis]`: the range ends and default of 15 (measured on 16,
-///   which shares its menu field), and the Global EQ's labels, units and "Off" ends.
 ///
 /// Labels are the Floor's menu text. Where that differs from the Stomp table's wording for the
 /// same id (27 is `Preset Numbering` here, `Preset Number` there), each pedal keeps its own.
@@ -842,9 +840,10 @@ pub static FLOOR: Table = Table {
     settings: FLOOR_SETTINGS,
     menu_order: FLOOR_MENU_ORDER,
     groups: FLOOR_GROUPS,
-    // The menu's `Global BPM` field shows whichever of these two Tempo Select (14) picks: 16 under
-    // Per Preset, where tap tempo moves 16 and a preset reload puts it back; 15 under Global, where
-    // tap tempo and the knob move 15 (screen grabs, 2026-12-18, `captures/floor_globals_screen_ce1.md`).
+    // The menu's `Global BPM` field shows whichever of these two Tempo Select (14) picks. 16 is the
+    // preset's tempo under Per Preset (a preset reload puts it back) and the current snapshot's
+    // under Per Snapshot; 15 is the global one, which the knob and tap tempo move under Global
+    // (screen grabs, 2026-12-18/19, `captures/floor_globals_screen_ce1.md`).
     tempo: Some(16),
     tempo_scope: Some(14),
     tempo_global: Some(15),
@@ -975,9 +974,9 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     ),
     choice(14, "Tempo Select", MIDI, PER),
     number(15, "Global BPM", MIDI, "BPM", None),
-    // The tempo in use, as on a Stomp. The menu's one `Global BPM` field edits 16 or 15, whichever
-    // Tempo Select picks (see FLOOR's tempo ids), so both carry its label; a UI shows only the one
-    // picked, as the pedal does.
+    // The preset's or current snapshot's tempo, as on a Stomp. The menu's one `Global BPM` field
+    // edits 16 or 15, whichever Tempo Select picks (see FLOOR's tempo ids), so both carry its
+    // label; a UI shows only the one picked, as the pedal does.
     number(16, "Global BPM", MIDI, "BPM", None),
     choice(
         17,
@@ -1104,9 +1103,9 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     choice(160, "Re-amp Src (USB 7)", IO, REAMP),
     choice(161, "Re-amp Src (USB 8)", IO, REAMP),
     number(164, "Digital Out Level", IO, "dB", None),
-    // The Global EQ: the same ids and meanings as the Stomp's, confirmed on a Floor over USB (HX
-    // Edit's writes [2026-12-06], fretwire's own on stock [2026-12-09]). [hypothesis] The labels,
-    // the units and the 19.9 Hz / 20100 Hz "Off" ends haven't been seen on a Floor's screen yet.
+    // The Global EQ: its own page (Menu, knob 5), with the same ids and meanings as the Stomp's. 19.9
+    // Hz on Low Cut and 20100 Hz on High Cut show `Off`. The page also has 201 Level and 202 Apply
+    // EQ, which this table doesn't carry yet.
     number(190, "Low Freq", EQ, "Hz", None),
     number(191, "Low Q", EQ, "", None),
     number(192, "Low Gain", EQ, "dB", None),
@@ -1118,7 +1117,8 @@ pub const FLOOR_SETTINGS: &[Setting] = &[
     number(198, "High Gain", EQ, "dB", None),
     number(199, "Low Cut", EQ, "Hz", Some(19.9)),
     number(200, "High Cut", EQ, "Hz", Some(20100.0)),
-    // The Global EQ's own switch: HX Edit's enable writes `true` here, its reset puts `false`.
+    // The Global EQ's own switch: the BYPASS key on its page ("Press BYPASS to turn Global EQ
+    // on/off"), with no knob or label of its own. HX Edit's enable writes `true`, its reset `false`.
     flag(203, "Global EQ", EQ, "On", "Off"),
 ];
 
@@ -1157,8 +1157,7 @@ pub const FLOOR_GROUPS: &[&str] = &[
 /// spans (see `GlobalEq.svelte`).
 pub fn floor_range_of(id: i64) -> Option<Range> {
     let (min, max, step) = match id {
-        // Both ends measured on 16. [hypothesis] for 15, which shares the menu field but was only
-        // moved one 0.1 step.
+        // Both ends measured on each.
         15 | 16 => (20.0, 240.0, 0.1),
         // 19.9 Hz is "off", the bottom of the range; above it the knob moves in whole Hz.
         150 => (19.9, 400.0, 1.0),
@@ -1171,7 +1170,7 @@ pub fn floor_range_of(id: i64) -> Option<Range> {
 /// The Floor's factory values — **every** id, unlike the Stomp's. Each menu setting's is what
 /// pressing its knob resets it to, seen on the pedal's screen [2026-12-18]. The Global EQ's are
 /// what Reset Global EQ put back, over USB from HX Edit [2026-12-06] and fretwire on stock
-/// [2026-12-09]. [hypothesis] 15's 120 is the firmware's; its knob press was seen only on 16.
+/// [2026-12-09], and what pressing each control's knob gave on screen [2026-12-18].
 pub fn floor_default_of(id: i64) -> Option<f64> {
     Some(match id {
         0 | 1 | 11 | 25 | 26 => 1.0,
@@ -1433,9 +1432,9 @@ mod tests {
         assert_eq!(FLOOR.default_of(203), Some(0.0));
     }
 
-    /// The tempo a toolbar shows is the family's own BPM row: 16 on both, the tempo in use. A Floor
-    /// also names 15, the stored global tempo the pedal plays while Tempo Select is Global. Both
-    /// scope rows are 14.
+    /// The tempo a toolbar shows is the family's own BPM row: 16 on both, the preset's or snapshot's
+    /// tempo. A Floor also names 15, the global tempo the pedal plays while Tempo Select is Global.
+    /// Both scope rows are 14.
     #[test]
     fn each_family_names_its_own_tempo_ids() {
         for t in [&STOMP, &FLOOR] {

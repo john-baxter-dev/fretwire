@@ -1236,8 +1236,8 @@
   // guessing.
   //
   // Which ids those are depends on the pedal, so they come from the backend's table for the
-  // connected pedal: the rows `settings_read` marks `role: "tempo"` (the tempo in use, 16 on both
-  // families), `"tempo_global"` (a Floor's stored global tempo, 15, which the pedal plays while
+  // connected pedal: the rows `settings_read` marks `role: "tempo"` (the preset's or snapshot's
+  // tempo, 16 on both families), `"tempo_global"` (a Floor's global tempo, 15, which it plays while
   // the scope is Global) and `"tempo_scope"`. Until a read has named them, no id is the tempo —
   // and a pedal whose table names none simply gets no field.
   let tempoId = $state(null);

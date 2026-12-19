@@ -1,16 +1,17 @@
 // The tempo rows of a Globals listing, shown the way the pedal shows them.
 //
-// A Floor keeps its stored global tempo (role "tempo_global", id 15) apart from the tempo in use
-// (role "tempo", id 16), but its menu has one `Global BPM` field, which edits whichever of the two
-// Tempo Select (role "tempo_scope") picks: 15 under Global, 16 otherwise. The panel does the same,
-// so it shows one row. That row keeps its own id, so writes, live previews and pushes go to the id
+// A Floor keeps its global tempo (role "tempo_global", id 15) apart from the preset's or current
+// snapshot's (role "tempo", id 16), but its menu has one `Global BPM` field, which edits whichever
+// of the two Tempo Select (role "tempo_scope") picks: 15 under Global, 16 otherwise. The panel
+// does the same, so it shows one row. That row keeps its own id, so writes, live previews and pushes go to the id
 // the pedal itself would change. A table with no "tempo_global" row (a Stomp) is left as it is.
 
 /** Global, as the scope row's value. */
 export const SCOPE_GLOBAL = 2;
 
 /**
- * Which tempo id the scope picks: the global one under Global, the one in use otherwise.
+ * Which tempo id the scope picks: the global one under Global, the preset or snapshot one
+ * otherwise.
  * `scope` is the scope row's value, or null if nobody has read it.
  */
 export function activeTempo(tempoId, tempoGlobalId, scope) {

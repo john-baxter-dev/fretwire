@@ -698,6 +698,498 @@ pub fn group_rank(group: &str) -> usize {
         .unwrap_or(GROUPS.len())
 }
 
+// ---- per-device tables ----------------------------------------------------------------------
+//
+// Everything above is the **HX Stomp / Stomp XL** table, and it was the only one until the Floor's
+// was read. The two families share the namespace and the opcodes but not the meanings: id 2 is
+// `Send/Return L` on an XL and `Send/Return 1` on a Floor, id 154 is an XL `Ins/Outs` row and on a
+// Floor an I/O store record with no DSP parameter behind it at all. So a pedal gets **its own**
+// table, chosen by PID, and anything that names or writes a setting for a connected device asks
+// [`table_for`] rather than reading [`SETTINGS`] directly.
+
+/// One pedal family's settings: what each id is, where its menus put it, and its factory values.
+#[derive(Debug)]
+pub struct Table {
+    /// Which pedals this table describes, for messages and tests.
+    pub family: &'static str,
+    /// Id-ordered, the same contract as [`SETTINGS`].
+    pub settings: &'static [Setting],
+    /// Menu order, the same contract as [`MENU_ORDER`].
+    pub menu_order: &'static [i64],
+    /// Section order, the same contract as [`GROUPS`].
+    pub groups: &'static [&'static str],
+    /// The id holding the tempo in BPM — the one a toolbar tempo field reads, writes and follows.
+    /// Each family names its own, so a UI must take it from here, through [`Table::role_of`],
+    /// never from a constant of its own. It is 16 on both tables today.
+    pub tempo: Option<i64>,
+    /// The id saying what a tempo write applies to: per snapshot, per preset or global.
+    pub tempo_scope: Option<i64>,
+    /// The id holding the global tempo, where the family keeps it apart from [`Table::tempo`]: while
+    /// [`Table::tempo_scope`] reads Global (2), this is the tempo the pedal plays, and the one a
+    /// toolbar shows and writes. 15 on a Floor; none on a Stomp, where nobody has looked.
+    pub tempo_global: Option<i64>,
+    defaults: fn(i64) -> Option<f64>,
+    ranges: fn(i64) -> Option<Range>,
+}
+
+/// The span a continuous `Number` setting moves over, so a panel can draw a slider for it. Only
+/// where the range is known; a `Number` with none stays a typed field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub min: f64,
+    pub max: f64,
+    /// The finest step worth offering — the resolution the pedal's own knob moves in.
+    pub step: f64,
+}
+
+impl Table {
+    pub fn by_id(&self, id: i64) -> Option<&'static Setting> {
+        self.settings.iter().find(|s| s.id == id)
+    }
+
+    /// See [`is_writable`]: identified ids only, in **this** family's table.
+    pub fn is_writable(&self, id: i64) -> bool {
+        self.by_id(id).is_some()
+    }
+
+    pub fn menu_rank(&self, id: i64) -> usize {
+        self.menu_order
+            .iter()
+            .position(|&m| m == id)
+            .unwrap_or(self.menu_order.len())
+    }
+
+    pub fn group_rank(&self, group: &str) -> usize {
+        self.groups
+            .iter()
+            .position(|&g| g == group)
+            .unwrap_or(self.groups.len())
+    }
+
+    /// See [`default_of`]. A flag's default is `1.0` / `0.0`.
+    pub fn default_of(&self, id: i64) -> Option<f64> {
+        (self.defaults)(id)
+    }
+
+    /// The range of a continuous setting, where known — see [`Range`].
+    pub fn range_of(&self, id: i64) -> Option<Range> {
+        (self.ranges)(id)
+    }
+
+    /// What `id` is to a UI beyond its own row: `"tempo"` or `"tempo_scope"` for this family's
+    /// [`Table::tempo`] and [`Table::tempo_scope`], `None` for anything else.
+    pub fn role_of(&self, id: i64) -> Option<&'static str> {
+        if self.tempo == Some(id) {
+            Some("tempo")
+        } else if self.tempo_global == Some(id) {
+            Some("tempo_global")
+        } else if self.tempo_scope == Some(id) {
+            Some("tempo_scope")
+        } else {
+            None
+        }
+    }
+}
+
+/// HX Stomp and HX Stomp XL — [`SETTINGS`], [`MENU_ORDER`], [`GROUPS`], [`default_of`].
+pub static STOMP: Table = Table {
+    family: "HX Stomp / HX Stomp XL",
+    settings: SETTINGS,
+    menu_order: MENU_ORDER,
+    groups: GROUPS,
+    tempo: Some(16),
+    tempo_scope: Some(14),
+    tempo_global: None,
+    defaults: default_of,
+    // Never read off a Stomp: its numbers stay typed fields rather than sliders with guessed ends.
+    ranges: |_| None,
+};
+
+/// The table for the pedal with USB product id `pid`.
+///
+/// Only the Floor has a table of its own so far. Every other pedal keeps the Stomp table it has
+/// always used — an LT or a Rack may well match the Floor, but nobody has checked, and a confident
+/// wrong label is worse than the one they have today.
+pub fn table_for(pid: u16) -> &'static Table {
+    if pid == crate::PID_HELIX_FLOOR {
+        &FLOOR
+    } else {
+        &STOMP
+    }
+}
+
+/// **Helix Floor**, firmware 3.80.
+///
+/// The Floor's 3.80 firmware served as a map of where to look: its Global Settings page tables,
+/// label table, limits function and value formatter gave the first draft. Every part kept here
+/// has since been **observed on a Floor**:
+///
+/// - **On the pedal's screen** [2026-12-18]: for every menu setting and every Global EQ control,
+///   its label, every option (value and name), both ends and the step of each range, and its
+///   default (what pressing the knob resets it to). Each value was read back over USB (op 24)
+///   beside every screen grab. See `captures/floor_globals_screen_ce1.md` and its sheet.
+/// - **Over USB on stock 3.80.0** [2026-12-09]: all 67 ids answer, each with the type declared
+///   here (every `Flag` a bool, every `Choice` an int, every `Number` a float). Each Global EQ id
+///   reads back the value written to it, and Reset Global EQ (op 77) gives the defaults below.
+///   See `captures/floor_globals.md`, which also has HX Edit's own writes of 27 and the EQ.
+///
+/// Labels are the Floor's menu text. Where that differs from the Stomp table's wording for the
+/// same id (27 is `Preset Numbering` here, `Preset Number` there), each pedal keeps its own.
+pub static FLOOR: Table = Table {
+    family: "Helix Floor",
+    settings: FLOOR_SETTINGS,
+    menu_order: FLOOR_MENU_ORDER,
+    groups: FLOOR_GROUPS,
+    // The menu's `Global BPM` field shows whichever of these two Tempo Select (14) picks. 16 is the
+    // preset's tempo under Per Preset (a preset reload puts it back) and the current snapshot's
+    // under Per Snapshot; 15 is the global one, which the knob and tap tempo move under Global
+    // (screen grabs, 2026-12-18/19, `captures/floor_globals_screen_ce1.md`).
+    tempo: Some(16),
+    tempo_scope: Some(14),
+    tempo_global: Some(15),
+    defaults: floor_default_of,
+    ranges: floor_range_of,
+};
+
+const fn flag(
+    id: i64,
+    name: &'static str,
+    group: &'static str,
+    on: &'static str,
+    off: &'static str,
+) -> Setting {
+    Setting {
+        id,
+        name,
+        group,
+        kind: Kind::Flag { on, off },
+    }
+}
+
+const fn choice(
+    id: i64,
+    name: &'static str,
+    group: &'static str,
+    vs: &'static [(i64, &'static str)],
+) -> Setting {
+    Setting {
+        id,
+        name,
+        group,
+        kind: Kind::Choice(vs),
+    }
+}
+
+const fn number(
+    id: i64,
+    name: &'static str,
+    group: &'static str,
+    unit: &'static str,
+    off: Option<f64>,
+) -> Setting {
+    Setting {
+        id,
+        name,
+        group,
+        kind: Kind::Number { unit, off },
+    }
+}
+
+const IO: &str = "Ins/Outs";
+const PREFS: &str = "Preferences";
+const MIDI: &str = "MIDI/Tempo";
+const FS: &str = "Footswitches";
+const EXP: &str = "EXP Pedals";
+const DISP: &str = "Displays";
+const EQ: &str = "Global EQ";
+
+const OFF_ON: &[(i64, &str)] = &[(0, "Off"), (1, "On")];
+const MIDI_USB: &[(i64, &str)] = &[(0, "Off"), (1, "MIDI"), (2, "USB"), (3, "MIDI+USB")];
+const PER: &[(i64, &str)] = &[(0, "Per Snapshot"), (1, "Per Preset"), (2, "Global")];
+const POLARITY: &[(i64, &str)] = &[(0, "Normal"), (1, "Inverted")];
+const LINGER: &[(i64, &str)] = &[(0, "Temporary"), (1, "Persistent")];
+const REAMP: &[(i64, &str)] = &[
+    (1, "Guitar"),
+    (2, "Aux"),
+    (3, "Variax"),
+    (4, "Variax Mags"),
+    (5, "Mic"),
+];
+const MONITOR: &[(i64, &str)] = &[(1, "Multi"), (2, "1/4\""), (3, "XLR")];
+
+/// Id-ordered, like [`SETTINGS`].
+pub const FLOOR_SETTINGS: &[Setting] = &[
+    flag(0, "1/4\" Outputs", IO, "Line", "Instrument"),
+    flag(1, "XLR Outputs", IO, "Line", "Mic"),
+    flag(2, "Send/Return 1", IO, "Line", "Instrument"),
+    flag(3, "Send/Return 2", IO, "Line", "Instrument"),
+    flag(4, "Send/Return 3", IO, "Line", "Instrument"),
+    flag(5, "Send/Return 4", IO, "Line", "Instrument"),
+    choice(6, "Digital Output", IO, &[(0, "S/PDIF"), (1, "AES/EBU")]),
+    choice(
+        7,
+        "Sample Rate",
+        IO,
+        &[
+            (0, "44.1 kHz"),
+            (1, "48 kHz"),
+            (2, "88.2 kHz"),
+            (3, "96 kHz"),
+        ],
+    ),
+    flag(8, "Mic In 48V Phantom", IO, "On", "Off"),
+    // Zero-based on the wire, like the Stomp's; 16 is Omni.
+    choice(
+        9,
+        "MIDI Base Channel",
+        MIDI,
+        &[
+            (0, "1"),
+            (1, "2"),
+            (2, "3"),
+            (3, "4"),
+            (4, "5"),
+            (5, "6"),
+            (6, "7"),
+            (7, "8"),
+            (8, "9"),
+            (9, "10"),
+            (10, "11"),
+            (11, "12"),
+            (12, "13"),
+            (13, "14"),
+            (14, "15"),
+            (15, "16"),
+            (16, "Omni"),
+        ],
+    ),
+    flag(10, "MIDI Thru", MIDI, "On", "Off"),
+    flag(11, "MIDI Over USB", MIDI, "On", "Off"),
+    choice(12, "MIDI PC Receive", MIDI, MIDI_USB),
+    choice(
+        13,
+        "Receive MIDI Clock",
+        MIDI,
+        &[(0, "Off"), (1, "MIDI"), (2, "USB"), (3, "Auto")],
+    ),
+    choice(14, "Tempo Select", MIDI, PER),
+    number(15, "Global BPM", MIDI, "BPM", None),
+    // The preset's or current snapshot's tempo, as on a Stomp. The menu's one `Global BPM` field
+    // edits 16 or 15, whichever Tempo Select picks (see FLOOR's tempo ids), so both carry its
+    // label; a UI shows only the one picked, as the pedal does.
+    number(16, "Global BPM", MIDI, "BPM", None),
+    choice(
+        17,
+        "Stomp Select",
+        FS,
+        &[(0, "Off"), (1, "Touch"), (2, "Press"), (3, "Touch+Press")],
+    ),
+    choice(
+        18,
+        "Preset Mode Switches",
+        FS,
+        &[
+            (0, "8 Presets"),
+            (1, "Preset/Stomp"),
+            (2, "Stomp/Preset"),
+            (3, "Preset/Snap"),
+            (4, "Snap/Preset"),
+            (5, "Snap/Stomp"),
+            (6, "Stomp/Snap"),
+            (7, "8 Snapshots"),
+        ],
+    ),
+    flag(19, "Stomp Mode Switches", FS, "10 Switches", "8 Switches"),
+    choice(
+        20,
+        "Up/Down Switches",
+        FS,
+        &[(0, "Banks"), (1, "Presets"), (2, "Snapshots")],
+    ),
+    flag(25, "LED Ring Brightness", DISP, "Dim/Bright", "Off/Bright"),
+    flag(26, "Tap Tempo LED", DISP, "On", "Off"),
+    flag(27, "Preset Numbering", PREFS, "000-127", "01A-32D"),
+    flag(31, "Guitar In Pad", IO, "On", "Off"),
+    // Index into the gain steps: 0 dB, then 9 dB to 60 dB in 3 dB steps.
+    choice(
+        32,
+        "Mic In Gain",
+        IO,
+        &[
+            (0, "0 dB"),
+            (1, "9 dB"),
+            (2, "12 dB"),
+            (3, "15 dB"),
+            (4, "18 dB"),
+            (5, "21 dB"),
+            (6, "24 dB"),
+            (7, "27 dB"),
+            (8, "30 dB"),
+            (9, "33 dB"),
+            (10, "36 dB"),
+            (11, "39 dB"),
+            (12, "42 dB"),
+            (13, "45 dB"),
+            (14, "48 dB"),
+            (15, "51 dB"),
+            (16, "54 dB"),
+            (17, "57 dB"),
+            (18, "60 dB"),
+        ],
+    ),
+    flag(65, "Tap Tempo Pitch", PREFS, "Transparent", "Authentic"),
+    choice(66, "EXP 1 Pedal Position", EXP, PER),
+    choice(
+        67,
+        "Snapshot Mode Switches",
+        FS,
+        &[(0, "Auto Return"), (1, "Manual Return")],
+    ),
+    choice(68, "EXP 1 Polarity", EXP, POLARITY),
+    choice(69, "EXP 2 Polarity", EXP, POLARITY),
+    choice(70, "EXP 3 Polarity", EXP, POLARITY),
+    choice(71, "EXP 2 Pedal Position", EXP, PER),
+    choice(72, "EXP 3 Pedal Position", EXP, PER),
+    choice(
+        73,
+        "Snapshot Edits",
+        PREFS,
+        &[(0, "Recall"), (1, "Discard")],
+    ),
+    choice(76, "Send MIDI Clock", MIDI, MIDI_USB),
+    choice(77, "MIDI PC Send", MIDI, MIDI_USB),
+    flag(79, "Duplicate PC Send", MIDI, "On", "Off"),
+    choice(102, "Pedal Position Display", DISP, LINGER),
+    choice(
+        103,
+        "Snapshot Reselect",
+        PREFS,
+        &[(0, "Reload"), (1, "Toggle Prev")],
+    ),
+    choice(
+        104,
+        "Joystick Encoder",
+        PREFS,
+        &[(0, "Model"), (1, "Selection")],
+    ),
+    choice(117, "Swap Up/Down", FS, OFF_ON),
+    choice(126, "Tempo BPM Display", DISP, LINGER),
+    choice(
+        127,
+        "Auto Impedance",
+        PREFS,
+        &[(0, "First Block"), (1, "First Enabled")],
+    ),
+    choice(128, "Preset Spillover", PREFS, OFF_ON),
+    choice(135, "Snapshot CC Send", MIDI, OFF_ON),
+    choice(136, "Link Dual Cabs", PREFS, OFF_ON),
+    // 19.9 Hz is the firmware's "off" for this cut, the same sentinel the Global EQ uses.
+    number(150, "Mic In Low Cut", IO, "Hz", Some(19.9)),
+    number(153, "USB In 1/2 Trim", IO, "dB", None),
+    choice(
+        156,
+        "Volume Knob Controls",
+        IO,
+        &[
+            (1, "Multi"),
+            (2, "1/4\" + XLR"),
+            (3, "1/4\""),
+            (4, "XLR"),
+            (5, "Digital"),
+        ],
+    ),
+    choice(158, "Headphones Monitor", IO, MONITOR),
+    choice(159, "USB In 1/2 Destination", IO, MONITOR),
+    choice(160, "Re-amp Src (USB 7)", IO, REAMP),
+    choice(161, "Re-amp Src (USB 8)", IO, REAMP),
+    number(164, "Digital Out Level", IO, "dB", None),
+    // The Global EQ: its own page (Menu, knob 5), with the same ids and meanings as the Stomp's. 19.9
+    // Hz on Low Cut and 20100 Hz on High Cut show `Off`. The page also has 201 Level and 202 Apply
+    // EQ, which this table doesn't carry yet.
+    number(190, "Low Freq", EQ, "Hz", None),
+    number(191, "Low Q", EQ, "", None),
+    number(192, "Low Gain", EQ, "dB", None),
+    number(193, "Mid Freq", EQ, "Hz", None),
+    number(194, "Mid Q", EQ, "", None),
+    number(195, "Mid Gain", EQ, "dB", None),
+    number(196, "High Freq", EQ, "Hz", None),
+    number(197, "High Q", EQ, "", None),
+    number(198, "High Gain", EQ, "dB", None),
+    number(199, "Low Cut", EQ, "Hz", Some(19.9)),
+    number(200, "High Cut", EQ, "Hz", Some(20100.0)),
+    // The Global EQ's own switch: the BYPASS key on its page ("Press BYPASS to turn Global EQ
+    // on/off"), with no knob or label of its own. HX Edit's enable writes `true`, its reset `false`.
+    flag(203, "Global EQ", EQ, "On", "Off"),
+];
+
+/// The Floor's Global Settings pages, knob by knob — six ids a page, pages in order, sections in
+/// [`FLOOR_GROUPS`] order. Global EQ is its own menu, as on the Stomp, and leads.
+pub const FLOOR_MENU_ORDER: &[i64] = &[
+    203, 199, 200, 190, 191, 192, 193, 194, 195, 196, 197, 198, // Global EQ
+    31, 8, 32, 150, 159, 153, // Ins/Outs, page 1
+    0, 1, 2, 3, 4, 5, // page 2
+    160, 161, 156, 158, 6, 164, // page 3
+    7,   // page 4
+    73, 65, 27, 103, 104, 128, // Preferences, page 1
+    127, 136, // page 2
+    9, 10, 13, 76, 14, 15, 16, // MIDI/Tempo, page 1 (15 and 16 share the sixth knob)
+    11, 12, 77, 79, 135, // page 2
+    17, 18, 19, 67, 20, 117, // Footswitches
+    68, 69, 70, 66, 71, 72, // EXP Pedals
+    25, 26, 102, 126, // Displays
+];
+
+/// The Floor's section order — its firmware's category list (`In/Outs`, `Preferences`,
+/// `MIDI/Tempo`, `Footswitches`, `EXP Pedals`, `Displays`), which differs from the Stomp's — with
+/// Global EQ leading, for the same reason [`GROUPS`] gives.
+pub const FLOOR_GROUPS: &[&str] = &[
+    "Global EQ",
+    "Ins/Outs",
+    "Preferences",
+    "MIDI/Tempo",
+    "Footswitches",
+    "EXP Pedals",
+    "Displays",
+];
+
+/// The Floor's continuous settings and the span each moves over: both ends and the step each
+/// seen on the pedal's screen [2026-12-18]. The Global EQ draws its own controls and keeps its own
+/// spans (see `GlobalEq.svelte`).
+pub fn floor_range_of(id: i64) -> Option<Range> {
+    let (min, max, step) = match id {
+        // Both ends measured on each.
+        15 | 16 => (20.0, 240.0, 0.1),
+        // 19.9 Hz is "off", the bottom of the range; above it the knob moves in whole Hz.
+        150 => (19.9, 400.0, 1.0),
+        153 | 164 => (-60.0, 18.0, 0.1),
+        _ => return None,
+    };
+    Some(Range { min, max, step })
+}
+
+/// The Floor's factory values — **every** id, unlike the Stomp's. Each menu setting's is what
+/// pressing its knob resets it to, seen on the pedal's screen [2026-12-18]. The Global EQ's are
+/// what Reset Global EQ put back, over USB from HX Edit [2026-12-06] and fretwire on stock
+/// [2026-12-09], and what pressing each control's knob gave on screen [2026-12-18].
+pub fn floor_default_of(id: i64) -> Option<f64> {
+    Some(match id {
+        0 | 1 | 11 | 25 | 26 => 1.0,
+        2 | 3 | 4 | 5 | 8 | 10 | 19 | 27 | 31 | 65 | 79 | 203 => 0.0,
+        6 | 9 => 0.0,
+        12 | 13 => 3.0,
+        7 | 14 | 17 | 66 | 71 | 72 | 127 => 1.0,
+        15 | 16 => 120.0,
+        18 | 20 | 32 | 67 | 68 | 69 | 70 | 73 | 76 | 102 | 103 | 104 | 117 | 126 | 128 | 135
+        | 136 => 0.0,
+        77 => 3.0,
+        150 => 19.9,
+        153 | 164 => 0.0,
+        156 | 158 | 159 | 160 => 1.0,
+        161 => 5.0,
+        _ => return default_of(id),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -877,5 +1369,133 @@ mod tests {
             panic!("an empty choice must stay a choice, not decay to another kind");
         };
         assert!(options.is_empty());
+    }
+
+    /// The Floor table keeps the Stomp table's contracts: id order, no duplicates, every group
+    /// declared, every id placed in a menu exactly once and every placed id real.
+    #[test]
+    fn the_floor_table_keeps_the_same_contracts() {
+        let ids: Vec<i64> = FLOOR_SETTINGS.iter().map(|s| s.id).collect();
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(
+            ids, sorted,
+            "FLOOR_SETTINGS must be id-ordered with no duplicates"
+        );
+        for s in FLOOR_SETTINGS {
+            assert!(
+                FLOOR_GROUPS.contains(&s.group),
+                "{} ({}) has an undeclared group",
+                s.name,
+                s.id
+            );
+            assert_eq!(
+                FLOOR_MENU_ORDER.iter().filter(|&&m| m == s.id).count(),
+                1,
+                "{} ({}) must be placed in FLOOR_MENU_ORDER exactly once",
+                s.name,
+                s.id
+            );
+        }
+        for &id in FLOOR_MENU_ORDER {
+            assert!(
+                FLOOR.by_id(id).is_some(),
+                "FLOOR_MENU_ORDER places id {id}, which the table lacks"
+            );
+        }
+    }
+
+    /// Read off the firmware, so unlike the Stomp's every Floor id has a factory value — and a
+    /// flag's is 0 or 1, a choice's is one of its own options.
+    #[test]
+    fn every_floor_setting_has_a_default_of_its_own_kind() {
+        for s in FLOOR_SETTINGS {
+            let d = FLOOR
+                .default_of(s.id)
+                .unwrap_or_else(|| panic!("{} ({}) has no default", s.name, s.id));
+            match s.kind {
+                Kind::Flag { .. } => assert!(d == 0.0 || d == 1.0, "{} default {d}", s.name),
+                Kind::Choice(vs) => assert!(
+                    vs.iter().any(|(v, _)| *v as f64 == d),
+                    "{} default {d} is not one of its options",
+                    s.name
+                ),
+                Kind::Number { .. } => {}
+            }
+        }
+        assert_eq!(FLOOR.default_of(15), Some(120.0));
+        assert_eq!(FLOOR.default_of(16), Some(120.0));
+        assert_eq!(FLOOR.default_of(127), Some(1.0));
+        assert_eq!(FLOOR.default_of(161), Some(5.0));
+        assert_eq!(FLOOR.default_of(199), Some(19.9));
+        assert_eq!(FLOOR.default_of(203), Some(0.0));
+    }
+
+    /// The tempo a toolbar shows is the family's own BPM row: 16 on both, the preset's or snapshot's
+    /// tempo. A Floor also names 15, the global tempo the pedal plays while Tempo Select is Global.
+    /// Both scope rows are 14.
+    #[test]
+    fn each_family_names_its_own_tempo_ids() {
+        for t in [&STOMP, &FLOOR] {
+            let bpm = t.by_id(t.tempo.unwrap()).unwrap();
+            assert!(
+                matches!(bpm.kind, Kind::Number { unit: "BPM", .. }),
+                "{}: {} is not a BPM number",
+                t.family,
+                bpm.name
+            );
+            let scope = t.by_id(t.tempo_scope.unwrap()).unwrap();
+            assert!(matches!(scope.kind, Kind::Choice(_)), "{}", t.family);
+            assert_eq!(t.role_of(bpm.id), Some("tempo"));
+            assert_eq!(t.role_of(scope.id), Some("tempo_scope"));
+        }
+        assert_eq!(STOMP.tempo, Some(16));
+        assert_eq!(FLOOR.tempo, Some(16));
+        assert_eq!(FLOOR.role_of(15), Some("tempo_global"));
+        assert_eq!(FLOOR.by_id(15).unwrap().name, "Global BPM");
+        assert_eq!(STOMP.tempo_global, None);
+        assert_eq!(STOMP.role_of(15), None);
+    }
+
+    /// The pedal picks the table. The Floor gets its own; everything else keeps the Stomp's.
+    #[test]
+    fn the_connected_pedal_picks_the_table() {
+        assert_eq!(table_for(crate::PID_HELIX_FLOOR).family, "Helix Floor");
+        assert_eq!(table_for(crate::PID_HX_STOMP).family, STOMP.family);
+        assert_eq!(table_for(crate::PID_HX_STOMP_XL).family, STOMP.family);
+        assert_eq!(table_for(crate::PID_HELIX_LT).family, STOMP.family);
+        // Same id, different meanings on the two families.
+        assert_eq!(STOMP.by_id(2).unwrap().name, "Send/Return L");
+        assert_eq!(FLOOR.by_id(2).unwrap().name, "Send/Return 1");
+        // An id only one family has identified is writable only there.
+        assert!(FLOOR.is_writable(158) && FLOOR.by_id(158).unwrap().name == "Headphones Monitor");
+        assert!(!FLOOR.is_writable(94));
+        assert!(STOMP.is_writable(94));
+    }
+
+    /// Every continuous Floor setting outside the Global EQ has a range, so the panel can draw it
+    /// as a slider; nothing else does, so a list of fixed values never becomes one.
+    #[test]
+    fn floor_ranges_cover_its_continuous_settings_and_only_those() {
+        for s in FLOOR_SETTINGS {
+            let continuous = matches!(s.kind, Kind::Number { .. }) && s.group != "Global EQ";
+            assert_eq!(
+                FLOOR.range_of(s.id).is_some(),
+                continuous,
+                "{} ({})",
+                s.name,
+                s.id
+            );
+            if let Some(r) = FLOOR.range_of(s.id) {
+                let d = FLOOR.default_of(s.id).unwrap();
+                assert!(
+                    r.min < r.max && r.min <= d && d <= r.max,
+                    "{} default {d} outside {r:?}",
+                    s.name
+                );
+            }
+        }
+        assert_eq!(STOMP.range_of(16), None);
     }
 }

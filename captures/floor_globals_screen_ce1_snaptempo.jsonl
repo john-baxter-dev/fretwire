@@ -1,0 +1,12 @@
+{"n": 1, "what": "start (Per Preset)", "snapshot": 0, "k117": true, "14": 1, "15": 99.0, "16": 115.20000457763672, "png": "s01.png"}
+{"n": 2, "what": "Tempo Select = Per Snapshot", "snapshot": 0, "k117": true, "14": 0, "15": 99.0, "16": 115.20000457763672, "png": "s02.png"}
+{"n": 3, "what": "snapshot 1: knob +10", "snapshot": 0, "k117": true, "14": 0, "15": 99.0, "16": 141.0, "png": "s03.png"}
+{"n": 4, "what": "switched to snapshot 2", "snapshot": 1, "k117": true, "14": 0, "15": 99.0, "16": 141.0, "png": "s04.png"}
+{"n": 5, "what": "snapshot 2: knob -10", "snapshot": 1, "k117": true, "14": 0, "15": 99.0, "16": 119.0, "png": "s05.png"}
+{"n": 6, "what": "back to snapshot 1", "snapshot": 0, "k117": true, "14": 0, "15": 99.0, "16": 141.0, "png": "s06.png"}
+{"n": 7, "what": "back to snapshot 2", "snapshot": 1, "k117": true, "14": 0, "15": 99.0, "16": 119.0, "png": "s07.png"}
+{"n": 8, "what": "snapshot 2: three taps", "snapshot": 1, "k117": true, "14": 0, "15": 99.0, "16": 45.20216369628906, "png": "s08.png"}
+{"n": 9, "what": "snapshot 1 after taps on 2", "snapshot": 0, "k117": true, "14": 0, "15": 99.0, "16": 141.0, "png": "s09.png"}
+{"n": 10, "what": "put back snapshot 2", "snapshot": 1, "k117": true, "14": 0, "15": 99.0, "16": 141.0, "png": "s10.png"}
+{"n": 11, "what": "put back snapshot 1", "snapshot": 0, "k117": true, "14": 0, "15": 99.0, "16": 115.20000457763672, "png": "s11.png"}
+{"n": 12, "what": "Tempo Select back", "snapshot": 0, "k117": true, "14": 1, "15": 99.0, "16": 115.20000457763672, "png": "s12.png"}

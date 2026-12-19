@@ -1788,6 +1788,10 @@ pub enum StatusPush {
         /// (wire key `26`, the sub-model selector the edit ops take).
         paired: bool,
     },
+    /// A **global setting** changed (`type 22`, `{121: 25, 106: {118: id, 119: value}}`) — from the
+    /// pedal's own Global Settings menus, or the device's echo of a write. The id is the op 24/25
+    /// setting id, the value in the type the device holds.
+    Setting { id: i64, value: ParamValue },
     /// A recognized push `type` we don't decode further (kept so callers can log/ignore).
     Other(i64),
 }
@@ -1815,6 +1819,20 @@ pub fn parse_status_push(frame_body: &[u8]) -> Option<StatusPush> {
     }
     // Everything else nests the actual change under an inner key 106.
     let inner = map_get(payload, 106).unwrap_or(payload);
+    // A global setting: the carrying form of type 22, discriminated by `121: 25` (the idle mirror
+    // above is `121: 27` with a nil). Its inner map is exactly the `{118: id, 119: value}` that
+    // op 24 answers and op 25 sends. [solid — 2026-12-06, Helix Floor: Headphones Monitor and
+    // Volume Knob Controls turned on the pedal's own menu each emitted one with the setting's id
+    // (158, 156) and the new value; HX Edit's writes of 27 and 190-203 were echoed the same way]
+    if typ == 22
+        && map_get(payload, 121).and_then(Value::as_i64) == Some(25)
+        && let (Some(id), Some(value)) = (
+            map_get(inner, 118).and_then(Value::as_i64),
+            map_get(inner, 119).and_then(ParamValue::from_value),
+        )
+    {
+        return Some(StatusPush::Setting { id, value });
+    }
     if let (Some(slot), Some(enabled)) = (
         map_get(inner, 98).and_then(Value::as_i64),
         map_get(inner, 59).and_then(Value::as_bool),
@@ -2390,16 +2408,57 @@ mod list_tests {
     }
 
     /// The other type 22: same outer key, a real payload under the inner 106, and different
-    /// discriminators (`68:9, 121:25` where the idle mirror has `68:10, 121:27`). This one carries
-    /// something, so it must stay visible as `Other` rather than be filed away as idle.
-    /// Captured 2026-08-02 while the tester worked the pedal's footswitch modes.
+    /// discriminators (`68:9, 121:25` where the idle mirror has `68:10, 121:27`). Captured
+    /// 2026-08-02 while the tester worked the pedal's footswitch modes, and kept as `Other` until a
+    /// Floor showed what it is [2026-12-06]: a global setting, `{118: id, 119: value}` — here id 21
+    /// set to 2.
     #[test]
-    fn a_type_22_that_carries_a_payload_is_not_idle() {
+    fn a_type_22_that_carries_a_payload_is_a_setting() {
         let frame = [
             0, 0, 4, 0, 19, 0, 0, 0, 130, 105, 22, 106, 132, 82, 0, 68, 9, 121, 25, 106, 130, 118,
             205, 0, 21, 119, 2,
         ];
-        assert_eq!(parse_status_push(&frame), Some(StatusPush::Other(22)));
+        assert_eq!(
+            parse_status_push(&frame),
+            Some(StatusPush::Setting {
+                id: 21,
+                value: ParamValue::Int(2)
+            })
+        );
+    }
+
+    /// A bool and a float setting, the two other types a setting can hold — Preset Numbering and a
+    /// Global EQ gain as a Floor sent them [2026-12-06]. And a 121 that isn't 25 stays `Other`.
+    #[test]
+    fn setting_pushes_keep_the_devices_type() {
+        let frame = |id: u8, val: &[u8], kind: u8| {
+            let mut f = vec![
+                0, 0, 4, 0, 0, 0, 0, 0, 130, 105, 22, 106, 132, 82, 0, 68, 9, 121, kind,
+            ];
+            f.extend([106, 130, 118, 204, id, 119]);
+            f.extend(val);
+            f
+        };
+        assert_eq!(
+            parse_status_push(&frame(27, &[0xc3], 25)),
+            Some(StatusPush::Setting {
+                id: 27,
+                value: ParamValue::Bool(true)
+            })
+        );
+        let mut gain = vec![0xca];
+        gain.extend(1.9f32.to_be_bytes());
+        assert_eq!(
+            parse_status_push(&frame(192, &gain, 25)),
+            Some(StatusPush::Setting {
+                id: 192,
+                value: ParamValue::Float(1.9)
+            })
+        );
+        assert_eq!(
+            parse_status_push(&frame(27, &[0xc3], 26)),
+            Some(StatusPush::Other(22))
+        );
     }
 
     /// The array position is the slot; the row's map key is not. Keyed deliberately out of order —

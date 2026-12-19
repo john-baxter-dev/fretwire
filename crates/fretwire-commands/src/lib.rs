@@ -1726,29 +1726,25 @@ fn numbering_word(flat: bool) -> &'static str {
 pub async fn settings_read(state: &AppState, all: bool) -> R<Vec<SettingDto>> {
     use fretwire_core::fretwire_protocol::settings;
     run(state, move |s| {
+        // The connected pedal's table: the same id means different things on a Floor and a Stomp.
+        let table = settings::table_for(s.device().pid);
         let found = if all {
             s.scan_settings(0..=settings::SCAN_MAX_ID)
         } else {
             // Ask for exactly the ids we can name, rather than sweeping and filtering: an
             // unimplemented id on some other device is then simply absent, not an error.
-            s.scan_settings(settings::SETTINGS.iter().map(|d| d.id))
+            s.scan_settings(table.settings.iter().map(|d| d.id))
         };
         let mut rows: Vec<SettingDto> = found
             .iter()
-            .map(|(id, v)| SettingDto::new(*id, v).for_device(s.device()))
+            .map(|(id, v)| SettingDto::new_in(table, *id, v).for_device(s.device()))
             .collect();
         // The panel renders each group in the order the rows arrive, so this is where the pedal's
         // own menu order gets applied — sections first, then position within the section.
         // `settings::SETTINGS` stays in id order for the sake of reading it; an id nobody has
         // placed in a menu keeps its numeric position, after the placed ones, and an unidentified
         // one lands after every named section.
-        rows.sort_by_key(|r| {
-            (
-                settings::group_rank(&r.group),
-                settings::menu_rank(r.id),
-                r.id,
-            )
-        });
+        rows.sort_by_key(|r| (table.group_rank(&r.group), table.menu_rank(r.id), r.id));
         Ok(rows)
     })
     .await
@@ -1761,7 +1757,7 @@ pub async fn settings_read(state: &AppState, all: bool) -> R<Vec<SettingDto>> {
 /// type mismatch is refused with `-3`.
 pub async fn settings_write(state: &AppState, id: i64, value: f64) -> R<SettingDto> {
     use fretwire_core::fretwire_protocol::settings;
-    if !settings::is_writable(id) {
+    if !settings::STOMP.is_writable(id) && !settings::FLOOR.is_writable(id) {
         // Not a device error — a deliberate refusal, so it reads as one.
         return Err(format!(
             "setting {id} is not one fretwire has identified, so it will not be written. \
@@ -1769,12 +1765,24 @@ pub async fn settings_write(state: &AppState, id: i64, value: f64) -> R<SettingD
         ));
     }
     run(state, move |s| {
+        // Identified for *this* pedal: an id named only on another family means something else
+        // here, or nothing.
+        let table = settings::table_for(s.device().pid);
+        if !table.is_writable(id) {
+            return Err(fretwire_core::Error::from(
+                fretwire_core::fretwire_data::Error::Stream(format!(
+                    "setting {id} is not one fretwire has identified on a {}, so it will not be \
+                     written",
+                    s.device().name
+                )),
+            ));
+        }
         let after = s.set_setting_num(id, value)?.ok_or_else(|| {
             fretwire_core::Error::from(fretwire_core::fretwire_data::Error::Stream(format!(
                 "setting {id} accepted the write but reports no value back"
             )))
         })?;
-        Ok(SettingDto::new(id, &after).for_device(s.device()))
+        Ok(SettingDto::new_in(table, id, &after).for_device(s.device()))
     })
     .await
 }

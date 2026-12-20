@@ -123,3 +123,7 @@ jobs:
         run: cargo clippy --locked --all-targets -p fretwire-mcp -- -D warnings
       - name: Test
         run: cargo test --locked --verbose -p fretwire-mcp
+      - name: Check read-only MCP capability gates
+        run: |
+          cargo build --locked -p fretwire-mcp --bin fretwire-mcp
+          python3 tools/smoke-mcp-readonly.py target/debug/fretwire-mcp

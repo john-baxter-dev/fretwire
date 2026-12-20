@@ -210,6 +210,10 @@ already falls back where it matters.
 
 ## A second consumer: MCP — landed 2026-09-02 (`crates/fretwire-mcp`)
 
+The counts below describe the original MCP release. `backup_export` now requires
+`--allow-writes`: an export can navigate and discard unsaved edits, so it is no longer
+part of default tool exposure.
+
 **What was built.** A stdio MCP server over `fretwire-commands`, on the official `rmcp` SDK.
 The surface is exactly the shape argued for below: **15 read tools**, +10 with `--allow-writes`,
 +1 (`preset_save`) with `--allow-save`; ungated tools are absent from `tools/list`, not refused.

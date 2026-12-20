@@ -4511,7 +4511,8 @@ impl Session {
         s: &crate::backup::BackupSetting,
     ) -> crate::backup::RestoreOutcome {
         use crate::backup::{RestoreOutcome, SettingValue};
-        if !fretwire_protocol::settings::is_writable(s.id) {
+        // This pedal's table: an id identified on another family means something else here.
+        if !fretwire_protocol::settings::table_for(self.device().pid).is_writable(s.id) {
             return RestoreOutcome::Skipped("not an identified setting".into());
         }
         let current = match self.read_setting(s.id) {

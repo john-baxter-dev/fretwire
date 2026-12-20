@@ -10,6 +10,7 @@
   // worth seeing (this panel is how the rest of the space gets mapped) and is not worth writing.
 
   import GlobalEq from "./GlobalEq.svelte";
+  import SettingSlider from "./SettingSlider.svelte";
 
   let {
     settings = [],
@@ -19,6 +20,8 @@
     onRefresh,
     onToggleRaw,
     onWrite,
+    // Streams a value while a slider is dragged; `onWrite` still sends the final one on release.
+    onPreview,
   } = $props();
 
   // Section order is the backend's to decide: rows arrive sorted by
@@ -51,6 +54,16 @@
       return Number.isInteger(s.value) ? String(s.value) : s.value.toFixed(3).replace(/0+$/, "");
     }
     return String(s.value);
+  }
+
+  // A choice that is really a scale — at least five options, every one a number with the same unit
+  // ("0 dB" … "60 dB") — is a slider with a notch per option rather than a long list. Sample Rate
+  // (four options) and MIDI channels (no unit, and "Omni") stay lists.
+  const SCALE = /^-?\d+(?:\.\d+)?\s*([A-Za-z%]+)$/;
+  function steppedScale(s) {
+    if (s.kind !== "choice" || s.options.length < 5) return false;
+    const units = s.options.map(([, label]) => SCALE.exec(label)?.[1]);
+    return units.every((u) => u && u === units[0]) && s.options.some(([v]) => v === s.value);
   }
 
   const write = (s, v) => {
@@ -88,6 +101,9 @@
           Show unidentified
         </label>
       {/if}
+      <!-- Rows follow the pedal's setting pushes live, but Refresh stays until those pushes are
+           confirmed on stock firmware for both the Floor and the Stomp: if they don't arrive,
+           this is the only way to re-read the panel. -->
       <button class="row" onclick={() => onRefresh?.()} disabled={busy}>Refresh</button>
       <button class="row" onclick={() => onClose?.()}>Close</button>
     </div>
@@ -101,7 +117,7 @@
 
     <div class="gl-body">
       {#if tab === "eq" && settings.length}
-        <GlobalEq settings={eqRows} {busy} {onWrite} />
+        <GlobalEq settings={eqRows} {busy} {onWrite} {onPreview} />
       {:else if !settings.length}
         <div class="empty">
           {busy ? "Reading the pedal…" : "Nothing read yet — press Refresh."}
@@ -128,6 +144,8 @@
                         <option value="1">{s.labels?.[0] ?? "On"}</option>
                         <option value="0">{s.labels?.[1] ?? "Off"}</option>
                       </select>
+                    {:else if steppedScale(s)}
+                      <SettingSlider {s} {busy} {onWrite} {onPreview} />
                     {:else if s.kind === "choice" && s.options.length}
                       <select
                         class="field"
@@ -146,6 +164,9 @@
                       </select>
                     {:else if s.kind === "raw"}
                       <span class="val">{shown(s)}</span>
+                    {:else if s.kind === "number" && s.min != null && s.max != null && typeof s.value === "number"}
+                      <!-- A continuous setting with a known span: a slider, like a block's. -->
+                      <SettingSlider {s} {busy} {onWrite} {onPreview} />
                     {:else}
                       <input
                         class="field num"
